@@ -9,9 +9,9 @@ La tabella unica mette a confronto tutti i periodi, compresi gli importi 2025 pa
 ## Struttura
 
 - `index.html`: pagina
-- `assets/data.js`: dati (archivio storico + CCNL 2025-27, con correzioni)
-- `assets/app.js`: logica di calcolo e interfaccia
-- `assets/style.css`: grafica
+- `data.js`: dati (archivio storico + CCNL 2025-27, con correzioni)
+- `app.js`: logica di calcolo e interfaccia
+- `style.css`: grafica
 
 È un sito statico, senza build: basta pubblicarlo con GitHub Pages dalla radice del ramo `main`.
 
