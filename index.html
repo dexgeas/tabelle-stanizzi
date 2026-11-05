@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabelle Stanizzi</title>
+<meta name="description" content="Tabelle stipendiali del comparto scuola dal 1990 al CCNL 2025-2027: importi per fascia, imponibili TFS e TFR, voce unica PassWeb.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Titillium+Web:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="top__inner">
+    <div class="brand">
+      <h1>Tabelle Stanizzi</h1>
+      <p>Retribuzioni del comparto scuola dal 1990 al CCNL 2025-27, con imponibili TFS, TFR e voce PassWeb</p>
+    </div>
+    <nav class="views" role="tablist" aria-label="Sezioni">
+      <button role="tab" id="tab-calcolo" aria-controls="view-calcolo" aria-selected="true">Calcolo per data</button>
+      <button role="tab" id="tab-tabella" aria-controls="view-tabella" aria-selected="false">Tabella unica</button>
+      <button role="tab" id="tab-fonti" aria-controls="view-fonti" aria-selected="false">Fonti e correzioni</button>
+    </nav>
+  </div>
+</header>
+
+<section class="timeline-wrap" aria-label="Linea del tempo contrattuale">
+  <div class="timeline-head">
+    <h2>Linea del tempo contrattuale</h2>
+    <p id="timeline-caption">Ogni tratto è un periodo con importi propri. Seleziona un tratto per spostarti a quella data.</p>
+  </div>
+  <div class="timeline" id="timeline"></div>
+  <div class="timeline-axis" id="timeline-axis" aria-hidden="true"></div>
+  <ul class="timeline-legend" id="timeline-legend"></ul>
+</section>
+
+<main>
+  <!-- CALCOLO PER DATA -->
+  <section id="view-calcolo" role="tabpanel" aria-labelledby="tab-calcolo" class="view">
+    <form class="params" id="params" autocomplete="off" onsubmit="return false">
+      <h2>Parametri</h2>
+      <label class="field">
+        <span>Qualifica</span>
+        <select id="q"></select>
+      </label>
+      <label class="field">
+        <span>Data di riferimento</span>
+        <input type="date" id="d" min="1990-05-01">
+      </label>
+      <label class="field">
+        <span>Ore settimanali</span>
+        <input type="number" id="ore" min="1" step="1" inputmode="numeric">
+        <small id="ore-note"></small>
+      </label>
+      <div class="field-row">
+        <label class="field">
+          <span>Giorni lavorati</span>
+          <input type="number" id="gglav" min="1" max="31" step="1" inputmode="numeric" placeholder="mese intero">
+        </label>
+        <label class="field">
+          <span>Giorni del mese</span>
+          <input type="number" id="ggmese" min="28" max="31" step="1" value="30" inputmode="numeric">
+        </label>
+      </div>
+      <small class="hint">I giorni lavorati servono solo per la retribuzione TFR valutabile. Il mese convenzionale è di 30 giorni.</small>
+
+      <fieldset class="seg" id="mode">
+        <legend>Importi delle voci</legend>
+        <label><input type="radio" name="mode" value="mensile" checked><span>Mensili</span></label>
+        <label><input type="radio" name="mode" value="annuale"><span>Annuali</span></label>
+      </fieldset>
+
+      <div class="reverse">
+        <h3>Ricerca inversa</h3>
+        <p>Inserisci un imponibile mensile noto per trovare la fascia corrispondente.</p>
+        <label class="field">
+          <span>Tipo di imponibile</span>
+          <select id="rev-tipo">
+            <option value="tfs">Imponibile mensile TFS</option>
+            <option value="tfr">Imponibile mensile TFR</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Importo mensile (€)</span>
+          <input type="text" id="rev-importo" inputmode="decimal" placeholder="es. 1163,78">
+        </label>
+        <button type="button" class="btn" id="rev-go">Trova la fascia</button>
+        <div id="rev-out" role="status" aria-live="polite"></div>
+      </div>
+    </form>
+
+    <div class="result">
+      <div class="result-head">
+        <div>
+          <h2 id="res-title">Importi</h2>
+          <dl class="facts" id="res-facts"></dl>
+        </div>
+        <button type="button" class="btn btn--ghost" id="csv-calcolo">Scarica CSV</button>
+      </div>
+      <div id="res-notes"></div>
+      <div class="table-scroll"><table class="grid" id="res-table"></table></div>
+      <div id="confronto"></div>
+    </div>
+  </section>
+
+  <!-- TABELLA UNICA -->
+  <section id="view-tabella" role="tabpanel" aria-labelledby="tab-tabella" class="view" hidden>
+    <div class="unified-controls">
+      <label class="field">
+        <span>Qualifica</span>
+        <select id="u-q"></select>
+      </label>
+      <label class="field">
+        <span>Valore mostrato</span>
+        <select id="u-voce">
+          <option value="stip">Stipendio tabellare + IIS</option>
+          <option value="fisse">Totale voci fisse e continuative</option>
+          <option value="a">Solo stipendio tabellare</option>
+          <option value="ciarpd">CIA o RPD</option>
+          <option value="passweb">Voce unica PassWeb</option>
+          <option value="tfs">Imponibile TFS mensile</option>
+          <option value="tfr">Imponibile TFR mensile</option>
+        </select>
+      </label>
+      <fieldset class="seg" id="u-mode">
+        <legend>Periodicità</legend>
+        <label><input type="radio" name="u-mode" value="annuale" checked><span>Annuale</span></label>
+        <label><input type="radio" name="u-mode" value="mensile"><span>Mensile</span></label>
+      </fieldset>
+      <label class="check"><input type="checkbox" id="u-delta"><span>Mostra la variazione sul periodo precedente</span></label>
+      <label class="check"><input type="checkbox" id="u-prev" checked><span>Includi gli importi 2025 pagati prima del rinnovo</span></label>
+      <label class="field field--narrow">
+        <span>Dal</span>
+        <select id="u-from"></select>
+      </label>
+      <button type="button" class="btn btn--ghost" id="csv-tabella">Scarica CSV</button>
+    </div>
+    <p class="u-caption" id="u-caption"></p>
+    <div class="table-scroll table-scroll--tall"><table class="grid grid--unified" id="u-table"></table></div>
+  </section>
+
+  <!-- FONTI -->
+  <section id="view-fonti" role="tabpanel" aria-labelledby="tab-fonti" class="view view--prose" hidden>
+    <div class="prose" id="fonti"></div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>Elaborazione dalle tabelle Stanizzi (CCNL Scuola / Istruzione e Ricerca, dati INPS) e dal CCNL Istruzione e Ricerca 2025-2027 sottoscritto il 1° luglio 2026. Gli importi sono lordi e vanno verificati sul caso concreto.</p>
+</footer>
+
+<script src="assets/data.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
