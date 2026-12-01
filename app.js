@@ -2,6 +2,8 @@
   'use strict';
   const D = window.STIPENDI;
   const $ = (s) => document.querySelector(s);
+  const VIEWS = ['calcolo', 'tfr', 'tabella', 'fonti'];
+  const DAY_MS = 864e5;
   const TFR_DAL = '2000-05-30'; // prima decorrenza del regime TFR, per i rapporti a tempo determinato
   const TFR_ACCESSORI_DAL = '2006-01-01'; // CCNL Scuola 29/11/2007, artt. 82-83
   const INFANZIA_25_ORE_DAL = '1990-09-01'; // DPR 399/1988, art. 14, comma 4
@@ -45,7 +47,7 @@
   const anomalyFor = (q, dal, f) => D.anomalie.find((a) => a.q === seriesId(q) && a.f === f && (a.dal ? a.dal === dal : dal <= a.dal_max));
   const fixTitle = (list) => list.map((c) => `Valore corretto (${LABEL[c.voce]}): era ${nf.format(c.prima)} €, ora ${nf.format(c.dopo)} €`).join('\n');
 
-  function calc(fascia, { date, ratio = 1, ggLav = null, ggMese = 30 }) {
+  function calc(fascia, { date, ratio = 1, ggLav = null, ggMese = 30, tfrAccessori = true }) {
     const v = fascia.v;
     let totalFissa = 0, totalMag18 = 0, base13 = 0;
     Object.entries(v).forEach(([k, imp]) => {
@@ -62,7 +64,7 @@
     const ggRatio = ggLav ? ggLav / ggMese : 1;
     return {
       totalFissa, totalMag18, hImp, ciaRpd, tfrTeorica, tfrUlteriore,
-      tfrValutabile: (tfrTeorica + tfrUlteriore) * ggRatio,
+      tfrValutabile: (tfrTeorica + (tfrAccessori ? tfrUlteriore : 0)) * ggRatio,
       tfs: mensileFisse * 0.8,
       tfr: tfrTeorica * 0.8,
       passWeb: totalFissa * ratio + totalMag18 * 0.18 * ratio + hImp,
@@ -88,7 +90,7 @@
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get('q') && qById(h.get('q'))) S.q = h.get('q');
     if (/^\d{4}-\d{2}-\d{2}$/.test(h.get('d') || '')) S.d = h.get('d');
-    if (['calcolo', 'tabella', 'fonti'].includes(h.get('v'))) S.view = h.get('v');
+    if (VIEWS.includes(h.get('v'))) S.view = h.get('v');
   }
   function writeHash() {
     history.replaceState(null, '', `#v=${S.view}&q=${S.q}&d=${S.d}`);
@@ -97,12 +99,16 @@
   // ---------- views ----------
   function setView(v) {
     S.view = v;
-    ['calcolo', 'tabella', 'fonti'].forEach((k) => {
+    VIEWS.forEach((k) => {
       $('#tab-' + k).setAttribute('aria-selected', String(k === v));
       $('#view-' + k).hidden = k !== v;
     });
-    $('.timeline-wrap').hidden = v === 'fonti';
+    $('.timeline-wrap').hidden = v === 'fonti' || v === 'tfr';
     if (v === 'tabella') renderUnified();
+    if (v === 'tfr' && !$('#tfr-dal').value && !$('#tfr-al').value && $('#tfr-q').value !== S.q) {
+      $('#tfr-q').value = S.q;
+      setTfrLimits(true);
+    }
     writeHash();
   }
 
@@ -113,7 +119,7 @@
     let html = '';
     periods.forEach((p, i) => {
       const a = Date.parse(p.dal);
-      const b = p.al ? Date.parse(p.al) + 864e5 : T1;
+      const b = p.al ? Date.parse(p.al) + DAY_MS : T1;
       const cur = inPeriod(p, S.d);
       html += `<button type="button" class="tl-seg era-${eraOf(p)}" data-i="${i}" style="left:${pos(a)}%;width:${pos(b) - pos(a)}%"` +
         ` aria-label="Periodo ${periodText(p)}" title="${periodText(p)}"${cur ? ' aria-current="true"' : ''}></button>`;
@@ -287,6 +293,127 @@
       : `<div class="msg msg--warn">Nessuna corrispondenza esatta. La fascia più vicina è <strong>${esc(best.d)}</strong>: ${lbl} ${nf.format(best[tipo])} €, differenza ${nf.format(diff)} €.</div>`;
   }
 
+  // ---------- TFR per periodo ----------
+  const overlaps2025 = (dal, al) => Boolean(dal && al && dal <= '2025-12-31' && al >= '2025-01-01');
+  const monthStart = (date) => date.slice(0, 7) + '-01';
+  const isoDay = (time) => new Date(time).toISOString().slice(0, 10);
+  const laterDate = (a, b) => a > b ? a : b;
+  const earlierDate = (a, b) => a < b ? a : b;
+  const serviceDays = (dal, al) => (Date.parse(al) - Date.parse(dal)) / DAY_MS + 1;
+
+  function setTfrLimits(resetOre = false) {
+    const q = qById($('#tfr-q').value);
+    const dal = $('#tfr-dal');
+    const al = $('#tfr-al');
+    const ore = $('#tfr-ore');
+    dal.min = laterDate(TFR_DAL, D.periodi[seriesId(q.id)][0].dal);
+    al.min = laterDate(dal.value, dal.min);
+    const oreMax = fullTimeHours(q, dal.value || dal.min);
+    if (resetOre || ore.value === ore.max) ore.value = oreMax;
+    ore.max = oreMax;
+    $('#tfr-ore-note').textContent = q.id === '7a'
+      ? 'Tempo pieno di 24 ore, incluse 2 ore di programmazione.'
+      : `Tempo pieno di ${oreMax} ore.`;
+    $('#tfr-prev-field').hidden = !overlaps2025(dal.value, al.value);
+  }
+
+  function tfrFascia(periodo, anni) {
+    return periodo.fasce.find((f) => {
+      const [min, max = Infinity] = f.d.match(/\d+/g).map(Number);
+      return min <= anni && anni <= max;
+    });
+  }
+
+  function tfrRows({ q, dal, al, ore, anni, accessori, usePrev }) {
+    const rows = [];
+    for (let month = monthStart(dal); month <= al;) {
+      const [year, number] = month.split('-').map(Number);
+      const last = isoDay(Date.UTC(year, number, 0));
+      const from = laterDate(dal, month);
+      const to = earlierDate(al, last);
+      const meseIntero = from === month && to === last;
+      const monthDays = serviceDays(from, to);
+      // Frazioni in trentesimi; per il mese intero l'importo mensile spetta per intero.
+      // Se cambia la tariffa in un mese intero, si ripartisce per giorni di calendario.
+      const divisor = meseIntero ? monthDays : 30;
+
+      for (let start = from; start <= to;) {
+        const periodo = (usePrev && findPrev(q.id, start)) || findPeriod(q.id, start);
+        const fascia = periodo && tfrFascia(periodo, anni);
+        if (!fascia) return null;
+        const end = earlierDate(to, periodo.al || to);
+        const days = serviceDays(start, end);
+        const { tfrTeorica, tfrValutabile } = calc(fascia, {
+          date: start, ratio: ore / fullTimeHours(q, start),
+          ggLav: days, ggMese: divisor, tfrAccessori: accessori,
+        });
+        rows.push({ start, end, days, month, monthDays, fascia: fascia.d, tfrTeorica, tfrValutabile });
+        if (end === to) break;
+        start = isoDay(Date.parse(end) + DAY_MS);
+      }
+      if (to === al) break;
+      month = isoDay(Date.parse(last) + DAY_MS);
+    }
+    return rows;
+  }
+
+  function resetTfrResult(message) {
+    $('#tfr-facts').hidden = true;
+    $('#tfr-output').hidden = true;
+    const status = $('#tfr-status');
+    status.className = 'tfr-note';
+    status.textContent = message;
+  }
+
+  function renderTfr(event) {
+    event.preventDefault();
+    const dal = $('#tfr-dal').value;
+    const al = $('#tfr-al').value;
+    const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+    if (!isoDate.test(dal) || !isoDate.test(al)) {
+      resetTfrResult('Inserisci due date con un anno di quattro cifre.');
+      return;
+    }
+    const q = qById($('#tfr-q').value);
+    const ore = $('#tfr-ore').valueAsNumber;
+    const anni = $('#tfr-anz').valueAsNumber;
+    const accessori = $('#tfr-accessori').checked;
+    const in2025 = overlaps2025(dal, al);
+    const usePrev = in2025 && $('#tfr-prev').checked;
+    const rows = tfrRows({ q, dal, al, ore, anni, accessori, usePrev });
+    if (!rows) {
+      resetTfrResult('Per questa qualifica e fascia mancano dati in una parte del periodo indicato.');
+      return;
+    }
+
+    const facts = [['Qualifica', q.nome], ['Ore settimanali', `${ore} su ${fullTimeHours(q, dal)}`]];
+    if (in2025) facts.push(['Tabella 2025', usePrev ? 'Prima del rinnovo' : 'CCNL 2025–27']);
+    $('#tfr-facts').innerHTML = facts.map(([key, value]) => `<div><dt>${key}</dt><dd>${esc(value)}</dd></div>`).join('');
+    $('#tfr-facts').hidden = false;
+
+    let hasShortMonth = false;
+    $('#tfr-table tbody').innerHTML = rows.map((r, i) => {
+      const firstMonth = r.month === rows[0].month;
+      const firstSegment = i === 0 || r.month !== rows[i - 1].month;
+      const shortMonth = firstSegment && r.monthDays < 15;
+      if (shortMonth) hasShortMonth = true;
+      const label = i === 0 ? '<small class="tfr-period-label">Primo mese</small>' : '';
+      return `<tr${firstMonth ? ' class="tfr-first"' : ''}>
+        <th scope="row">${label}<span>${fdate(r.start)}</span><span class="tfr-period-end"> – ${fdate(r.end)}</span></th>
+        <td class="tot">${nf.format(r.tfrTeorica)}</td>
+        <td class="tot">${nf.format(r.tfrValutabile)}</td>
+        <td>${r.days}${shortMonth ? ' *' : ''}</td>
+        <td>${esc(r.fascia)}</td>
+      </tr>`;
+    }).join('');
+    $('#tfr-output').hidden = false;
+    const status = $('#tfr-status');
+    status.className = hasShortMonth ? 'msg msg--warn tfr-note' : 'tfr-note';
+    status.textContent = hasShortMonth
+      ? '* Mese con meno di 15 giorni di servizio nell’intervallo. La frazione da sola non raggiunge la soglia per l’accantonamento TFR.'
+      : '';
+  }
+
   // ---------- tabella unica ----------
   const MONTHLY_ONLY = ['tfs', 'tfr', 'tfr-ulteriore'];
   const ANNUAL_ONLY = ['passweb'];
@@ -415,6 +542,7 @@
         <li><strong>Voce unica PassWeb.</strong> Voci fisse, maggiorazione del 18% sulle voci previste e tredicesima teorica, su base annua.</li>
         <li><strong>Imponibili mensili TFS e TFR.</strong> Per un mese ordinario, l’80% delle voci mensili comuni. Dal 1° gennaio 2006 il CIA o la RPD, se spettanti, concorrono al 100% nel campo «Ulteriore imponibile TFR». I valori TFR sono consultabili dal 30 maggio 2000. Il regime applicabile dipende dal rapporto di lavoro.</li>
         <li><strong>Retribuzione TFR teorica e valutabile.</strong> La teorica è la base mensile da tabella rapportata all’orario. La valutabile stima le voci utili, compreso il CIA o la RPD dal 2006 se spettanti, in proporzione ai giorni retribuiti indicati. In ListaPosPA si usa quanto effettivamente corrisposto, con la tredicesima valorizzata nel mese di pagamento.</li>
+        <li><strong>TFR per periodo.</strong> Il calcolo usa le date di servizio, estremi inclusi, e la fascia corrispondente all’anzianità stipendiale. Le frazioni di mese si stimano in trentesimi. Per un mese intero si usa l’intero importo mensile, ripartito per giorni di calendario se cambia il tabellare all’interno del mese. Se cambiano ore o anzianità stipendiale, calcola separatamente ciascun intervallo.</li>
         <li><strong>Part-time.</strong> Gli importi sono riproporzionati alle ore settimanali del contratto. Il tempo pieno è di 24 ore nella primaria (22 di insegnamento e 2 di programmazione), 25 nell’infanzia (27 fino al 31 agosto 1990), 18 nella secondaria e 36 per il personale ATA.</li>
       </ul>
 
@@ -426,6 +554,8 @@
         <li><a href="https://www.gazzettaufficiale.it/eli/id/1988/09/10/088G0460/sg" rel="noopener">DPR 399/1988</a> (art. 14, orario storico)</li>
         <li><a href="https://www.aranagenzia.it/documento_pubblico/contratto-collettivo-nazionale-di-lavoro-relativo-al-personale-del-comparto-scuola-per-il-quadriennio-normativo-2006-2009-e-biennio-economico-2006-2007/" rel="noopener">CCNL Scuola 29 novembre 2007</a> (artt. 82 e 83, CIA e RPD ai fini TFR)</li>
         <li><a href="https://www.inps.it/content/dam/inps-site/it/scorporati/circolari-e-messaggi/2023/05/Circolare_14152/Allegati/14163_Messaggio-numero-1645-del-08-05-2023_Allegato-n-1.pdf" rel="noopener">INPS, Manuale integrato TFR</a> (campi della denuncia retributiva)</li>
+        <li><a href="https://www.inps.it/it/it/dettaglio-scheda.it.schede-servizio-strumento.schede-servizi.il-trattamento-di-fine-rapporto-tfr-per-i-dipendenti-pubblici-50229.il-trattamento-di-fine-rapporto-tfr-per-i-dipendenti-pubblici.html" rel="noopener">INPS, TFR per i dipendenti pubblici</a> (soglia di 15 giorni)</li>
+        <li><a href="https://www.info-scuole.it/doc/2013/retribuzioni/usr-veneto_nota_110313.pdf" rel="noopener">USR Veneto e assistenza NoiPA, 11 marzo 2013</a> (retribuzione mensile e frazioni in trentesimi)</li>
         <li><a href="https://www.inps.it/docallegati/Configurazione/Redazionale/Lists/Normative/01-08-2002-Circ30.pdf" rel="noopener">INPDAP, circolare n. 30/2002</a> (decorrenze TFR)</li>
         <li><a href="https://www.orizzontescuola.it/stipendi-personale-ata-nel-cedolino-di-luglio-gli-aumenti-con-gli-arretrati-da-maggio-posizioni-economiche-rivalutate-fino-a-2-000-euro/" rel="noopener">Orizzonte Scuola: posizioni economiche ATA rivalutate fino a 2.000 €</a></li>
         <li><a href="https://www.anaascuole.org/tabelle-stanizzi-aggiornate/" rel="noopener">Tabelle Stanizzi, versione del 1° aprile 2026</a> (archivio storico)</li>
@@ -437,6 +567,13 @@
     readHash();
     const opts = D.qualifiche.map((q) => `<option value="${q.id}">${esc(q.nome)}</option>`).join('');
     $('#q').innerHTML = opts; $('#u-q').innerHTML = opts;
+    $('#tfr-q').innerHTML = opts; $('#tfr-q').value = S.q;
+    setTfrLimits(true);
+    $('#tfr-params').addEventListener('submit', renderTfr);
+    $('#tfr-params').addEventListener('input', (e) => {
+      setTfrLimits(e.target.id === 'tfr-q');
+      resetTfrResult('Seleziona Calcola per aggiornare gli importi.');
+    });
     $('#q').value = S.q; $('#u-q').value = S.q;
     $('#d').value = S.d;
     const setOre = (reset = true) => {
@@ -476,13 +613,12 @@
       renderCalcolo();
     });
 
-    const tabs = ['calcolo', 'tabella', 'fonti'];
-    tabs.forEach((k, i) => {
+    VIEWS.forEach((k, i) => {
       const t = $('#tab-' + k);
       t.addEventListener('click', () => { if (k === 'tabella') $('#u-q').value = S.q; setView(k); });
       t.addEventListener('keydown', (e) => {
         if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-        const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+        const n = VIEWS[(i + (e.key === 'ArrowRight' ? 1 : VIEWS.length - 1)) % VIEWS.length];
         $('#tab-' + n).focus(); setView(n);
       });
     });
