@@ -192,6 +192,8 @@ select { font-family: var(--ui); }
 .badge--prev { background: var(--ocra-soft); color: var(--ocra); }
 #res-notes { display: grid; gap: 8px; margin-bottom: 12px; }
 #res-notes:empty { display: none; }
+.tfr-note { margin: 0 0 12px; color: var(--muted); font-size: .92rem; max-width: 76ch; }
+.tfr-note:empty { display: none; }
 
 .table-scroll { overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
 .table-scroll--tall { max-height: 72vh; }
@@ -208,6 +210,9 @@ table.grid { border-collapse: separate; border-spacing: 0; width: 100%; font-fam
   border-right: 1px solid var(--line);
 }
 .grid thead th:first-child { z-index: 3; background: var(--surface-2); }
+.grid--tfr tbody th { font-weight: 400; }
+.grid--tfr .tfr-first > * { background: var(--verde-soft); }
+.grid--tfr .tfr-period-label { display: block; font-size: .8rem; font-weight: 700; color: var(--verde); }
 .grid td { font-variant-numeric: tabular-nums; }
 .grid tbody tr:hover td { background: var(--verde-soft); }
 .grid td.tot { font-weight: 700; }
@@ -287,6 +292,7 @@ td.anom { background: var(--rosso-soft); cursor: help; }
   .unified-controls .field { min-width: 0; width: 100%; }
   .prose { padding: 18px; }
   .timeline-axis span:nth-child(even) { display: none; }
+  .tfr-period-end { display: block; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 

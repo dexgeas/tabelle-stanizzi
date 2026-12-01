@@ -20,6 +20,7 @@
     </div>
     <nav class="views" role="tablist" aria-label="Sezioni">
       <button role="tab" id="tab-calcolo" aria-controls="view-calcolo" aria-selected="true">Calcolo per data</button>
+      <button role="tab" id="tab-tfr" aria-controls="view-tfr" aria-selected="false">TFR per periodo</button>
       <button role="tab" id="tab-tabella" aria-controls="view-tabella" aria-selected="false">Tabella unica</button>
       <button role="tab" id="tab-fonti" aria-controls="view-fonti" aria-selected="false">Fonti e correzioni</button>
     </nav>
@@ -102,6 +103,65 @@
       <div id="res-notes"></div>
       <div class="table-scroll"><table class="grid" id="res-table"></table></div>
       <div id="confronto"></div>
+    </div>
+  </section>
+
+  <section id="view-tfr" role="tabpanel" aria-labelledby="tab-tfr" class="view" hidden>
+    <form class="params" id="tfr-params" autocomplete="off">
+      <h2>Periodo di servizio</h2>
+      <label class="field">
+        <span>Qualifica</span>
+        <select id="tfr-q"></select>
+      </label>
+      <label class="field">
+        <span>Dal</span>
+        <input type="date" id="tfr-dal" required>
+      </label>
+      <label class="field">
+        <span>Al</span>
+        <input type="date" id="tfr-al" required>
+      </label>
+      <label class="field">
+        <span>Ore settimanali</span>
+        <input type="number" id="tfr-ore" min="1" step="1" inputmode="numeric" aria-describedby="tfr-ore-note" required>
+        <small id="tfr-ore-note"></small>
+      </label>
+      <label class="field">
+        <span>Anzianità stipendiale (anni compiuti)</span>
+        <input type="number" id="tfr-anz" min="0" step="1" value="0" inputmode="numeric" required>
+      </label>
+      <label class="check">
+        <input type="checkbox" id="tfr-accessori" checked>
+        <span>Includi RPD o CIA, se spettanti</span>
+      </label>
+      <label class="check" id="tfr-prev-field" hidden>
+        <input type="checkbox" id="tfr-prev">
+        <span>Usa la tabella 2025 prima del rinnovo 2025–27</span>
+      </label>
+      <button type="submit" class="btn">Calcola</button>
+    </form>
+
+    <div class="result">
+      <div class="result-head">
+        <div>
+          <h2>Retribuzioni TFR</h2>
+          <dl class="facts" id="tfr-facts" hidden></dl>
+        </div>
+      </div>
+      <p class="tfr-note">La teorica vale per un mese intero all’orario indicato. La valutabile stima le voci ordinarie in trentesimi per le frazioni di mese. Per PassWeb, verifica sul cedolino o in ListaPosPA le assenze non retribuite, la tredicesima e gli arretrati effettivamente pagati.</p>
+      <p id="tfr-status" class="tfr-note" role="status">Inserisci le date del periodo, estremi inclusi.</p>
+      <div id="tfr-output" class="table-scroll table-scroll--tall" hidden>
+        <table class="grid grid--tfr" id="tfr-table" aria-label="Retribuzioni TFR per mese di servizio">
+          <thead><tr>
+            <th scope="col">Periodo</th>
+            <th scope="col">Teorica<br>mensile (€)</th>
+            <th scope="col">Valutabile<br>stimata (€)</th>
+            <th scope="col">Giorni<br>di servizio</th>
+            <th scope="col">Fascia</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </div>
   </section>
 
