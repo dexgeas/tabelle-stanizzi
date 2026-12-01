@@ -51,12 +51,12 @@
       </label>
       <label class="field">
         <span>Ore settimanali</span>
-        <input type="number" id="ore" min="1" step="1" inputmode="numeric">
+        <input type="number" id="ore" min="1" step="1" inputmode="numeric" aria-describedby="ore-note" required>
         <small id="ore-note"></small>
       </label>
       <div class="field-row">
         <label class="field">
-          <span>Giorni lavorati</span>
+          <span>Giorni retribuiti</span>
           <input type="number" id="gglav" min="1" max="31" step="1" inputmode="numeric" placeholder="mese intero">
         </label>
         <label class="field">
@@ -64,7 +64,7 @@
           <input type="number" id="ggmese" min="28" max="31" step="1" value="30" inputmode="numeric">
         </label>
       </div>
-      <small class="hint">I giorni lavorati servono solo per la retribuzione TFR valutabile. Il mese convenzionale è di 30 giorni.</small>
+      <small class="hint">I giorni retribuiti servono per stimare la retribuzione TFR valutabile. Il mese convenzionale è di 30 giorni.</small>
 
       <fieldset class="seg" id="mode">
         <legend>Importi delle voci</legend>
@@ -79,7 +79,7 @@
           <span>Tipo di imponibile</span>
           <select id="rev-tipo">
             <option value="tfs">Imponibile mensile TFS</option>
-            <option value="tfr">Imponibile mensile TFR</option>
+            <option value="tfr">Imponibile mensile TFR (80%)</option>
           </select>
         </label>
         <label class="field">
@@ -121,7 +121,8 @@
           <option value="ciarpd">CIA o RPD</option>
           <option value="passweb">Voce unica PassWeb</option>
           <option value="tfs">Imponibile TFS mensile</option>
-          <option value="tfr">Imponibile TFR mensile</option>
+          <option value="tfr">Imponibile TFR mensile (80%)</option>
+          <option value="tfr-ulteriore">Ulteriore imponibile TFR mensile (100%)</option>
         </select>
       </label>
       <fieldset class="seg" id="u-mode">
