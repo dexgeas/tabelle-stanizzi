@@ -381,7 +381,7 @@
         item('Ulteriore TFR <small>100%, mensile</small>', c.tfrUlteriore) +
         item('Voce unica PassWeb <small>annua</small>', c.passWeb, 'key') +
         item(`Fisse e continuative <small>${per}</small>`, tf, 'tot') +
-        item('13ª teorica <small>annua</small>', c.hImp) +
+        item('13ª teorica <small>annua</small>', c.hImp, '', hNota) +
         item(`${ciaLbl} <small>${per}</small>`, cr, fxi.length ? 'fixed' : '', fxi.length ? nota(fixTitle(fxi)) : '') +
         (S.vista === 'completa'
           ? item(`Maggiorabili <small>${per}</small>`, tm) +
