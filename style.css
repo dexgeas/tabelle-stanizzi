@@ -305,3 +305,17 @@ td.anom { background: var(--rosso-soft); cursor: help; }
   .grid thead th { position: static; }
   .grid th:first-child, .grid td:first-child { position: static; }
 }
+
+/* popover note */
+td[data-nota] { cursor: help; }
+td[data-nota]:not(.fixed):not(.anom) { text-decoration: underline dotted; text-underline-offset: 3px; }
+td[data-nota]:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.nota-pop {
+  position: fixed; z-index: 50; max-width: min(320px, calc(100vw - 16px));
+  padding: 8px 10px; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--r);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .18);
+  font-size: .875rem; line-height: 1.4; text-align: left; white-space: pre-line;
+}
+.nota-pop[hidden] { display: none; }
+@media print { .nota-pop { display: none !important; } }

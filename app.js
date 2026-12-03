@@ -18,8 +18,12 @@
     { label: 'Sei fasce (2016-2024)' },
     { label: 'CCNL 2025-2027' },
   ];
-  const T0 = Date.parse('1990-05-01');
-  const T1 = Date.parse('2028-01-01');
+  // Estremi della linea del tempo ricavati dai dati: al prossimo CCNL non serve toccarli.
+  const ALL_DAL = Object.values(D.periodi).flat().map((p) => p.dal).sort();
+  const FIRST_YEAR = +ALL_DAL[0].slice(0, 4);
+  const LAST_YEAR = +ALL_DAL[ALL_DAL.length - 1].slice(0, 4);
+  const T0 = Date.parse(ALL_DAL[0]);
+  const T1 = Date.parse(`${LAST_YEAR + 1}-01-01`);
 
   // ---------- helpers ----------
   const centesimi = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
@@ -38,13 +42,66 @@
   const findPeriod = (q, d) => D.periodi[seriesId(q)].find((p) => inPeriod(p, d));
   const findPrev = (q, d) => (D.previgenti[seriesId(q)] || []).find((p) => inPeriod(p, d));
   const periodText = (p) => (p.al ? `dal ${fdate(p.dal)} al ${fdate(p.al)}` : `dal ${fdate(p.dal)} in poi`);
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => {
+    const n = new Date(); // data locale, non UTC
+    return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+  };
+
+  // Importi scritti all'italiana o all'inglese: 1.163,78 · 1163,78 · 1163.78 · 1.163 · € 1.163,78.
+  // Restituisce NaN se l'importo non è valido o è ambiguo (es. 1,163).
+  function parseImporto(input) {
+    let s = String(input).replace(/[\s\u00a0\u202f]+/g, ' ').replace(/^\s*(€|eur(o)?)\s*/i, '').replace(/\s*(€|eur(o)?)\s*$/i, '').trim();
+    if (/\s/.test(s)) { // spazi ammessi solo come separatore delle migliaia: 1 163,78
+      if (!/^\d{1,3}( \d{3})+([.,]\d{1,2})?$/.test(s)) return NaN;
+      s = s.replace(/ /g, '');
+    }
+    if (!/^\d[\d.,]*$/.test(s) || /[.,]$/.test(s)) return NaN;
+    const seps = s.match(/[.,]/g) || [];
+    const kinds = new Set(seps);
+    let int = s, dec = '';
+    if (kinds.size === 2) {
+      const last = seps[seps.length - 1];
+      const th = last === ',' ? '.' : ',';
+      if (s.split(last).length !== 2) return NaN;
+      [int, dec] = s.split(last);
+      if (!new RegExp(`^\\d{1,3}(\\${th}\\d{3})+$`).test(int) || !/^\d{1,2}$/.test(dec)) return NaN;
+      int = int.split(th).join('');
+    } else if (kinds.size === 1) {
+      const sep = seps[0];
+      const parts = s.split(sep);
+      if (parts.length > 2) { // solo migliaia: 1.163.450
+        if (!new RegExp(`^\\d{1,3}(\\${sep}\\d{3})+$`).test(s)) return NaN;
+        int = parts.join('');
+      } else if (/^\d{1,2}$/.test(parts[1])) {
+        [int, dec] = parts;
+      } else if (parts[1].length === 3 && sep === '.' && /^[1-9]\d{0,2}$/.test(parts[0])) {
+        int = parts.join(''); // 1.163 = 1163 euro
+      } else return NaN;
+    }
+    if (int.length > 1 && int[0] === '0') return NaN;
+    return Number(dec ? `${int}.${dec}` : int);
+  }
 
   const FIXED = new Map();
   const SRC = { 'CCNL 25-27': 'ccnl2527', storico: 'storico' };
   D.correzioni.forEach((c) => FIXED.set(`${SRC[c.dataset]}|${c.q}|${c.dal}|${c.f}|${c.voce}`, c));
   const fixedFor = (q, p, f, voci) => voci.map((v) => FIXED.get(`${p.src}|${seriesId(q)}|${p.dal}|${f}|${v}`)).filter(Boolean);
   const anomalyFor = (q, dal, f) => D.anomalie.find((a) => a.q === seriesId(q) && a.f === f && (a.dal ? a.dal === dal : dal <= a.dal_max));
+  // Note delle celle: testo in data-nota, letto dai lettori di schermo tramite aria-describedby
+  // e mostrato a tutti nel popover (tap, click o Invio sulla cella).
+  const NOTE_IDS = new Map();
+  function nota(text) {
+    if (!NOTE_IDS.has(text)) {
+      let box = document.getElementById('note-testi');
+      if (!box) { box = document.createElement('div'); box.id = 'note-testi'; box.hidden = true; document.body.appendChild(box); }
+      const span = document.createElement('span');
+      span.id = 'nota-' + (NOTE_IDS.size + 1);
+      span.textContent = text;
+      box.appendChild(span);
+      NOTE_IDS.set(text, span.id);
+    }
+    return ` tabindex="0" data-nota="${esc(text)}" aria-describedby="${NOTE_IDS.get(text)}"`;
+  }
   const fixTitle = (list) => list.map((c) => `Valore corretto (${LABEL[c.voce]}): era ${nf.format(c.prima)} €, ora ${nf.format(c.dopo)} €`).join('\n');
 
   function calc(fascia, { date, ratio = 1, ggLav = null, ggMese = 30, tfrAccessori = true }) {
@@ -86,14 +143,53 @@
   // ---------- state ----------
   const S = { view: 'calcolo', q: '1a', d: today(), hit: null, calcs: [], csv: null, ucsv: null };
 
+  // Chiavi brevi del link: o ore, gl giorni retribuiti, gm giorni del mese, m modalità (a = annuale),
+  // uq/uv/um/ud/up/uf impostazioni della Tabella unica. I valori predefiniti non vengono scritti.
+  const U_FROM_DEFAULT = 2016;
+  const intIn = (s, min, max) => (/^\d{1,4}$/.test(s || '') && +s >= min && +s <= max ? +s : null);
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get('q') && qById(h.get('q'))) S.q = h.get('q');
-    if (/^\d{4}-\d{2}-\d{2}$/.test(h.get('d') || '')) S.d = h.get('d');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(h.get('d') || '') && !isNaN(Date.parse(h.get('d')))) S.d = h.get('d');
     if (VIEWS.includes(h.get('v'))) S.view = h.get('v');
+    S.h = h;
+  }
+  // Applica ai campi le impostazioni lette dal link (dopo che le ore sono state portate al tempo pieno).
+  function applyHash() {
+    const h = S.h || new URLSearchParams();
+    const ore = $('#ore');
+    const o = intIn(h.get('o'), 1, +ore.max);
+    if (o) ore.value = o;
+    const gm = intIn(h.get('gm'), 28, 31);
+    $('#ggmese').value = gm || 30;
+    const gl = intIn(h.get('gl'), 1, 31);
+    $('#gglav').value = gl || '';
+    document.querySelector(`input[name="mode"][value="${h.get('m') === 'a' ? 'annuale' : 'mensile'}"]`).checked = true;
+    const uq = h.get('uq');
+    $('#u-q').value = uq && qById(uq) ? uq : S.q;
+    const uv = h.get('uv');
+    const voce = $('#u-voce');
+    voce.value = [...voce.options].some((op) => op.value === uv) ? uv : voce.options[0].value;
+    document.querySelector(`input[name="u-mode"][value="${h.get('um') === 'm' ? 'mensile' : 'annuale'}"]`).checked = true;
+    $('#u-delta').checked = h.get('ud') === '1';
+    $('#u-prev').checked = h.get('up') !== '0';
+    const uf = intIn(h.get('uf'), FIRST_YEAR, LAST_YEAR);
+    $('#u-from').value = uf || U_FROM_DEFAULT;
   }
   function writeHash() {
-    history.replaceState(null, '', `#v=${S.view}&q=${S.q}&d=${S.d}`);
+    const h = new URLSearchParams({ v: S.view, q: S.q, d: S.d });
+    const ore = $('#ore');
+    if (ore.validity.valid && ore.value && ore.value !== ore.max) h.set('o', ore.value);
+    if ($('#gglav').value) h.set('gl', $('#gglav').value);
+    if ($('#ggmese').value && $('#ggmese').value !== '30') h.set('gm', $('#ggmese').value);
+    if (document.querySelector('input[name="mode"]:checked').value === 'annuale') h.set('m', 'a');
+    if ($('#u-q').value && $('#u-q').value !== S.q) h.set('uq', $('#u-q').value);
+    if ($('#u-voce').selectedIndex > 0) h.set('uv', $('#u-voce').value);
+    if (document.querySelector('input[name="u-mode"]:checked').value === 'mensile') h.set('um', 'm');
+    if ($('#u-delta').checked) h.set('ud', '1');
+    if (!$('#u-prev').checked) h.set('up', '0');
+    if ($('#u-from').value && +$('#u-from').value !== U_FROM_DEFAULT) h.set('uf', $('#u-from').value);
+    history.replaceState(null, '', '#' + h.toString());
   }
 
   // ---------- views ----------
@@ -101,6 +197,7 @@
     S.view = v;
     VIEWS.forEach((k) => {
       $('#tab-' + k).setAttribute('aria-selected', String(k === v));
+      $('#tab-' + k).tabIndex = k === v ? 0 : -1; // roving tabindex: solo la scheda attiva entra nel Tab
       $('#view-' + k).hidden = k !== v;
     });
     $('.timeline-wrap').hidden = v === 'fonti' || v === 'tfr';
@@ -129,8 +226,8 @@
     $('#timeline').innerHTML = html;
 
     let axis = '';
-    for (let y = 1990; y <= 2025; y += 5) axis += `<span style="left:${pos(Date.parse(y + '-01-01'))}%">${y}</span>`;
-    axis += `<span style="left:${pos(Date.parse('2027-01-01'))}%">2027</span>`;
+    for (let y = FIRST_YEAR; y <= LAST_YEAR - 2; y += 5) axis += `<span style="left:${pos(Date.parse(y + '-01-01'))}%">${y}</span>`;
+    axis += `<span style="left:${pos(Date.parse(LAST_YEAR + '-01-01'))}%">${LAST_YEAR}</span>`;
     $('#timeline-axis').innerHTML = axis;
 
     const present = new Set(periods.map(eraOf));
@@ -224,21 +321,21 @@
       S.calcs.push({ f: f.f, d: f.d, tfs: c.tfs, tfr: c.tfr });
       const anom = anomalyFor(S.q, p.dal, f.f);
       h += `<tr${S.hit === f.f ? ' class="hit"' : ''}>`;
-      h += `<td${anom ? ` class="anom" title="${esc(anom.nota)}"` : ''}>${esc(f.d)}</td>`;
+      h += `<td${anom ? ` class="anom"${nota(anom.nota)}` : ''}>${esc(f.d)}</td>`;
       const row = [f.d];
       main.forEach((k) => {
         const val = f.v[k] ? (f.v[k] / P.divisor) * P.ratio : 0;
         const fx = fixedFor(S.q, p, f.f, [k]);
-        h += `<td${fx.length ? ` class="fixed" title="${esc(fixTitle(fx))}"` : ''}><span class="v">${eur(val)}</span></td>`;
+        h += `<td${fx.length ? ` class="fixed"${nota(fixTitle(fx))}` : ''}><span class="v">${eur(val)}</span></td>`;
         row.push(csvNum(val));
       });
       const hOrig = (f.v.h ?? 0) * P.ratio;
       const hNota = hOrig && Math.abs(hOrig - c.hImp) >= 0.01
-        ? ` title="13ª registrata nell'archivio: ${nf.format(hOrig)} €"` : '';
+        ? nota(`13ª registrata nell'archivio: ${nf.format(hOrig)} €`) : '';
       h += `<td${hNota}>${eur(c.hImp)}</td>`;
       const cr = (c.ciaRpd / P.divisor) * P.ratio;
       const fxi = fixedFor(S.q, p, f.f, ['i']);
-      h += `<td${fxi.length ? ` class="fixed" title="${esc(fixTitle(fxi))}"` : ''}><span class="v">${eur(cr)}</span></td>`;
+      h += `<td${fxi.length ? ` class="fixed"${nota(fixTitle(fxi))}` : ''}><span class="v">${eur(cr)}</span></td>`;
       const tf = (c.totalFissa / P.divisor) * P.ratio, tm = (c.totalMag18 / P.divisor) * P.ratio;
       h += `<td class="tot">${eur(tf)}</td><td class="tot">${eur(tm)}</td>`;
       h += `<td class="key">${eur(c.passWeb)}</td>`;
@@ -277,11 +374,10 @@
   function reverse() {
     const out = $('#rev-out');
     const tipo = $('#rev-tipo').value;
-    const raw = $('#rev-importo').value.trim().replace(/\./g, '').replace(',', '.');
-    const v = parseFloat(raw);
+    const v = parseImporto($('#rev-importo').value);
     if (!$('#ore').validity.valid) { $('#ore').reportValidity(); return; }
     if (!S.calcs.length) { out.innerHTML = '<div class="msg msg--err">Per questa data non ci sono importi: scegli prima una data coperta dai dati.</div>'; return; }
-    if (!raw || isNaN(v)) { out.innerHTML = '<div class="msg msg--err">Scrivi un importo mensile, ad esempio 1163,78.</div>'; return; }
+    if (!(v > 0)) { out.innerHTML = '<div class="msg msg--err">Scrivi un importo mensile, ad esempio 1163,78.</div>'; return; }
     if (tipo === 'tfr' && S.d < TFR_DAL) { out.innerHTML = '<div class="msg msg--err">Per questa data cerca sull’imponibile TFS.</div>'; return; }
     let best = null, diff = Infinity;
     S.calcs.forEach((c) => { const d = Math.abs(c[tipo] - v); if (d < diff) { diff = d; best = c; } });
@@ -489,7 +585,7 @@
           const dv = v - pv;
           if (pv && Math.abs(dv) >= 0.005) dl = `<span class="delta ${dv > 0 ? 'up' : 'down'}">${dv > 0 ? '+' : '−'}${nf.format(Math.abs(dv))}</span>`;
         }
-        h += `<td${cls ? ` class="${cls}" title="${esc(title)}"` : ''}><span class="v">${v ? nf.format(v) : '<span class="nil">—</span>'}</span>${dl}</td>`;
+        h += `<td${cls ? ` class="${cls}"${nota(title)}` : ''}><span class="v">${v ? nf.format(v) : '<span class="nil">—</span>'}</span>${dl}</td>`;
         crow.push(csvNum(v));
       });
       h += '</tr>';
@@ -498,6 +594,7 @@
     h += '</tbody>';
     $('#u-table').innerHTML = h;
     S.ucsv = { name: `stanizzi_tabella_${q}_${voce}.csv`, rows: csv };
+    writeHash();
   }
 
   // ---------- fonti ----------
@@ -538,7 +635,7 @@
       <h2>Come sono calcolati i valori</h2>
       <ul>
         <li><strong>Voci fisse e continuative.</strong> Somma del tabellare, dell’IIS, delle posizioni economiche, dell’IVC e delle voci storiche fisse.</li>
-        <li><strong>13ª teorica.</strong> Somma delle voci annue tredicesimabili divisa per 12, come nella scheda di calcolo Stanizzi. Se l’archivio riporta un importo diverso, lo trovi passando sulla cella.</li>
+        <li><strong>13ª teorica.</strong> Somma delle voci annue tredicesimabili divisa per 12, come nella scheda di calcolo Stanizzi. Se l’archivio riporta un importo diverso, lo vedi toccando o selezionando la cella.</li>
         <li><strong>Voce unica PassWeb.</strong> Voci fisse, maggiorazione del 18% sulle voci previste e tredicesima teorica, su base annua.</li>
         <li><strong>Imponibili mensili TFS e TFR.</strong> Per un mese ordinario, l’80% delle voci mensili comuni. Dal 1° gennaio 2006 il CIA o la RPD, se spettanti, concorrono al 100% nel campo «Ulteriore imponibile TFR». I valori TFR sono consultabili dal 30 maggio 2000. Il regime applicabile dipende dal rapporto di lavoro.</li>
         <li><strong>Retribuzione TFR teorica e valutabile.</strong> La teorica è la base mensile da tabella rapportata all’orario. La valutabile stima le voci utili, compreso il CIA o la RPD dal 2006 se spettanti, in proporzione ai giorni retribuiti indicati. In ListaPosPA si usa quanto effettivamente corrisposto, con la tredicesima valorizzata nel mese di pagamento.</li>
@@ -562,9 +659,58 @@
       </ul>`;
   }
 
+  // ---------- popover note ----------
+  function setupNote() {
+    const pop = document.createElement('div');
+    pop.id = 'nota-pop'; pop.className = 'nota-pop'; pop.hidden = true;
+    pop.setAttribute('role', 'note');
+    document.body.appendChild(pop);
+    let cell = null;
+    const place = () => {
+      if (!cell) return;
+      if (!cell.isConnected) { close(); return; }
+      const r = cell.getBoundingClientRect();
+      const w = pop.offsetWidth, h = pop.offsetHeight, gap = 6;
+      const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8));
+      const below = r.bottom + gap + h <= window.innerHeight || r.top - gap - h < 0;
+      pop.style.left = left + 'px';
+      pop.style.top = (below ? r.bottom + gap : r.top - gap - h) + 'px';
+    };
+    const open = (c) => {
+      cell = c;
+      pop.textContent = c.dataset.nota;
+      pop.hidden = false;
+      place();
+    };
+    function close(refocus) {
+      if (!cell) return;
+      const c = cell;
+      cell = null;
+      pop.hidden = true;
+      if (refocus && c.isConnected) c.focus();
+    }
+    document.addEventListener('click', (e) => {
+      const c = e.target.closest('td[data-nota]');
+      if (c) { if (c === cell) close(); else open(c); return; }
+      if (!pop.contains(e.target)) close();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && cell) { close(true); return; }
+      const c = e.target.closest && e.target.closest('td[data-nota]');
+      if (c && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        if (c === cell) close(); else open(c);
+      }
+    });
+    document.addEventListener('focusin', (e) => { if (cell && e.target !== cell && !pop.contains(e.target)) close(); });
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+  }
+
   // ---------- init ----------
   function init() {
     readHash();
+    setupNote();
     const opts = D.qualifiche.map((q) => `<option value="${q.id}">${esc(q.nome)}</option>`).join('');
     $('#q').innerHTML = opts; $('#u-q').innerHTML = opts;
     $('#tfr-q').innerHTML = opts; $('#tfr-q').value = S.q;
@@ -589,8 +735,9 @@
     setOre();
 
     let years = '';
-    for (let y = 2027; y >= 1990; y--) years += `<option value="${y}"${y === 2016 ? ' selected' : ''}>${y}</option>`;
+    for (let y = LAST_YEAR; y >= FIRST_YEAR; y--) years += `<option value="${y}"${y === U_FROM_DEFAULT ? ' selected' : ''}>${y}</option>`;
     $('#u-from').innerHTML = years;
+    applyHash();
 
     $('#q').addEventListener('change', () => { S.q = $('#q').value; S.hit = null; setOre(); $('#rev-out').innerHTML = ''; renderCalcolo(); });
     $('#d').addEventListener('change', () => { if ($('#d').value) { S.d = $('#d').value; S.hit = null; setOre(false); $('#rev-out').innerHTML = ''; renderCalcolo(); } });
@@ -617,8 +764,10 @@
       const t = $('#tab-' + k);
       t.addEventListener('click', () => { if (k === 'tabella') $('#u-q').value = S.q; setView(k); });
       t.addEventListener('keydown', (e) => {
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-        const n = VIEWS[(i + (e.key === 'ArrowRight' ? 1 : VIEWS.length - 1)) % VIEWS.length];
+        const step = { ArrowRight: i + 1, ArrowLeft: i + VIEWS.length - 1, Home: 0, End: VIEWS.length - 1 }[e.key];
+        if (step === undefined) return;
+        e.preventDefault();
+        const n = VIEWS[step % VIEWS.length];
         $('#tab-' + n).focus(); setView(n);
       });
     });
@@ -626,6 +775,7 @@
     window.addEventListener('hashchange', () => {
       readHash();
       $('#q').value = S.q; $('#u-q').value = S.q; $('#d').value = S.d; S.hit = null; setOre();
+      applyHash();
       renderCalcolo(); setView(S.view);
     });
 
