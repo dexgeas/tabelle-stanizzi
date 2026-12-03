@@ -81,6 +81,19 @@
     if (int.length > 1 && int[0] === '0') return NaN;
     return Number(dec ? `${int}.${dec}` : int);
   }
+  // Solo per la visualizzazione: f.d resta la chiave dei dati ("Da 0 A 8", "Da 35+").
+  const fasciaLabel = (d) => {
+    const m = /^Da (\d+)(?: A (\d+)|(\+))$/.exec(String(d).trim());
+    if (!m) return String(d);
+    if (m[3]) return `${m[1]} anni e oltre`;
+    return m[1] === m[2] ? `${m[1]} anni` : `${m[1]}–${m[2]} anni`;
+  };
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* archiviazione non disponibile */ } },
+  };
+  const VISTA_KEY = 'stanizzi-vista';
+  const TEMA_KEY = 'stanizzi-tema';
 
   const FIXED = new Map();
   const SRC = { 'CCNL 25-27': 'ccnl2527', storico: 'storico' };
@@ -267,6 +280,8 @@
       $('#res-facts').innerHTML = '';
       $('#res-notes').innerHTML = `<div class="msg msg--err">${message}</div>`;
       $('#res-table').innerHTML = '';
+      $('#res-cards').innerHTML = '';
+      $('#print-head').innerHTML = '';
       $('#csv-calcolo').disabled = true;
       S.calcs = []; S.csv = null;
       return;
@@ -279,6 +294,7 @@
       ['Ore', `${P.ore} su ${P.oreMax}`],
       ['Fonte', era === 3 ? '<span class="badge badge--new">CCNL 2025-27</span>' : '<span class="badge badge--old">Archivio storico</span>'],
     ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+    renderPrintHead(P, p, era);
 
     if (P.ratio < 1) notes.push(['ok', `Importi riproporzionati a ${P.ore}/${P.oreMax} ore (coefficiente ${P.ratio.toFixed(4).replace('.', ',')}).`]);
     if (S.d < TFR_DAL) notes.push(['warn', 'Per la data scelta sono disponibili solo gli importi TFS.']);
@@ -294,39 +310,51 @@
     const opts = { date: S.d, ratio: P.ratio, ggLav: P.ggLav, ggMese: P.ggMese };
     const per = P.mode === 'mensile' ? 'mensile' : 'annuo';
 
+    const perPl = per === 'mensile' ? 'mensili' : 'annui';
+    const ciaLbl = hasL ? 'RPD' : 'CIA';
+    // c-x: solo vista completa; c-e: solo vista essenziale (vedi style.css)
     let h = '<thead><tr>';
     h += '<th rowspan="2">Fascia</th>';
-    h += `<th class="group" colspan="${main.length}">Voci fisse e continuative, € ${per === 'mensile' ? 'mensili' : 'annui'}</th>`;
+    h += `<th rowspan="2" class="c-e">Fisse e continuative<br><small>totale ${per}</small></th>`;
+    h += `<th class="group c-x" colspan="${main.length}">Voci fisse e continuative, € ${perPl}</th>`;
     h += '<th rowspan="2">13ª teorica<br><small>annua</small></th>';
-    h += `<th rowspan="2">${hasL ? 'RPD' : 'CIA'}<br><small>${per}</small></th>`;
-    h += `<th class="group g-tot" colspan="2">Totali, € ${per === 'mensile' ? 'mensili' : 'annui'}</th>`;
+    h += `<th rowspan="2">${ciaLbl}<br><small>${per}</small></th>`;
+    h += `<th class="group g-tot c-x" colspan="2">Totali, € ${perPl}</th>`;
     h += '<th rowspan="2">Voce unica PassWeb<br><small>annua</small></th>';
-    h += '<th class="group g-tfr" colspan="2">Retribuzione TFR, € mensili</th>';
+    h += '<th class="group g-tfr c-x" colspan="2">Retribuzione TFR, € mensili</th>';
     h += '<th class="group g-tfs" colspan="3">Imponibile, € mensili</th>';
     h += '</tr><tr>';
     main.forEach((k) => {
       const m = D.voci[k];
-      h += `<th title="${esc(m.n)}">${LABEL[k] || k}<div class="flags">` +
+      h += `<th class="c-x" title="${esc(m.n)}">${LABEL[k] || k}<div class="flags">` +
         `<b class="${countsFor13th(m) ? 'on' : ''}" title="${countsFor13th(m) ? 'Valutabile' : 'Non valutabile'} ai fini della 13ª">13ª</b>` +
         `<b class="${m.mag18 ? 'on' : ''}" title="${m.mag18 ? 'Maggiorabile' : 'Non maggiorabile'} del 18%">+18%</b></div></th>`;
     });
-    h += '<th>Fisse e cont.</th><th>Maggiorabili</th>';
-    h += `<th>Teorica</th><th>Valutabile<br><small>${P.ggLav ? `${P.ggLav}/${P.ggMese} gg` : 'mese intero'}</small></th>`;
+    h += '<th class="c-x">Fisse e cont.</th><th class="c-x">Maggiorabili</th>';
+    h += `<th class="c-x">Teorica</th><th class="c-x">Valutabile<br><small>${P.ggLav ? `${P.ggLav}/${P.ggMese} gg` : 'mese intero'}</small></th>`;
     h += '<th>TFS</th><th>TFR (80%)</th><th>Ulteriore TFR (100%)</th></tr></thead><tbody>';
 
-    const csv = [['Fascia', ...main.map((k) => D.voci[k].n), '13ª teorica', hasL ? 'RPD' : 'CIA', 'Fisse e continuative', 'Maggiorabili 18%', 'PassWeb', 'TFR teorica', 'TFR valutabile', 'Imponibile TFS', 'Imponibile TFR (80%)', 'Ulteriore imponibile TFR (100%)']];
+    const csv = [['Fascia', ...main.map((k) => D.voci[k].n), '13ª teorica', ciaLbl, 'Fisse e continuative', 'Maggiorabili 18%', 'PassWeb', 'TFR teorica', 'TFR valutabile', 'Imponibile TFS', 'Imponibile TFR (80%)', 'Ulteriore imponibile TFR (100%)']];
+    let cards = '';
     S.calcs = [];
     p.fasce.forEach((f) => {
       const c = calc(f, opts);
+      const fl = fasciaLabel(f.d);
       S.calcs.push({ f: f.f, d: f.d, tfs: c.tfs, tfr: c.tfr });
       const anom = anomalyFor(S.q, p.dal, f.f);
-      h += `<tr${S.hit === f.f ? ' class="hit"' : ''}>`;
-      h += `<td${anom ? ` class="anom"${nota(anom.nota)}` : ''}>${esc(f.d)}</td>`;
-      const row = [f.d];
+      const hit = S.hit === f.f;
+      h += `<tr${hit ? ' class="hit"' : ''}>`;
+      h += `<td${anom ? ` class="anom"${nota(anom.nota)}` : ''}>${esc(fl)}</td>`;
+      const tf = (c.totalFissa / P.divisor) * P.ratio, tm = (c.totalMag18 / P.divisor) * P.ratio;
+      h += `<td class="tot c-e">${eur(tf)}</td>`;
+      const row = [fl];
+      const voci = [];
       main.forEach((k) => {
         const val = f.v[k] ? (f.v[k] / P.divisor) * P.ratio : 0;
         const fx = fixedFor(S.q, p, f.f, [k]);
-        h += `<td${fx.length ? ` class="fixed"${nota(fixTitle(fx))}` : ''}><span class="v">${eur(val)}</span></td>`;
+        const attr = fx.length ? ` class="fixed"${nota(fixTitle(fx))}` : '';
+        h += `<td${fx.length ? ` class="fixed c-x"${nota(fixTitle(fx))}` : ' class="c-x"'}><span class="v">${eur(val)}</span></td>`;
+        voci.push(`<div${attr}><dt>${esc(LABEL[k] || k)}</dt><dd><span class="v">${eur(val)}</span></dd></div>`);
         row.push(csvNum(val));
       });
       const hOrig = (f.v.h ?? 0) * P.ratio;
@@ -335,23 +363,62 @@
       h += `<td${hNota}>${eur(c.hImp)}</td>`;
       const cr = (c.ciaRpd / P.divisor) * P.ratio;
       const fxi = fixedFor(S.q, p, f.f, ['i']);
-      h += `<td${fxi.length ? ` class="fixed"${nota(fixTitle(fxi))}` : ''}><span class="v">${eur(cr)}</span></td>`;
-      const tf = (c.totalFissa / P.divisor) * P.ratio, tm = (c.totalMag18 / P.divisor) * P.ratio;
-      h += `<td class="tot">${eur(tf)}</td><td class="tot">${eur(tm)}</td>`;
+      const fxiAttr = fxi.length ? ` class="fixed"${nota(fixTitle(fxi))}` : '';
+      h += `<td${fxiAttr}><span class="v">${eur(cr)}</span></td>`;
+      h += `<td class="tot c-x">${eur(tf)}</td><td class="tot c-x">${eur(tm)}</td>`;
       h += `<td class="key">${eur(c.passWeb)}</td>`;
-      h += `<td>${eur(c.tfrTeorica)}</td><td>${eur(c.tfrValutabile)}</td>`;
+      h += `<td class="c-x">${eur(c.tfrTeorica)}</td><td class="c-x">${eur(c.tfrValutabile)}</td>`;
       h += `<td class="key">${eur(c.tfs)}</td><td class="key">${eur(c.tfr)}</td><td>${eur(c.tfrUlteriore)}</td></tr>`;
       row.push(csvNum(c.hImp), csvNum(cr), csvNum(tf), csvNum(tm), csvNum(c.passWeb), csvNum(c.tfrTeorica), csvNum(c.tfrValutabile), csvNum(c.tfs), csvNum(c.tfr), csvNum(c.tfrUlteriore));
       csv.push(row);
+
+      const item = (label, val, cls = '', attr = '') => `<div class="${cls}"${attr}><dt>${label}</dt><dd><span class="v">${eur(val)}</span></dd></div>`;
+      cards += `<article class="fcard${hit ? ' hit' : ''}">` +
+        `<h3${anom ? ` class="anom"${nota(anom.nota)}` : ''}>${esc(fl)}${anom ? ' <small>da verificare</small>' : ''}</h3>` +
+        '<dl class="fcard__main">' +
+        item('Imponibile TFS <small>mensile</small>', c.tfs, 'key') +
+        item('Imponibile TFR <small>80%, mensile</small>', c.tfr, 'key') +
+        item('Ulteriore TFR <small>100%, mensile</small>', c.tfrUlteriore) +
+        item('Voce unica PassWeb <small>annua</small>', c.passWeb, 'key') +
+        item(`Fisse e continuative <small>${per}</small>`, tf, 'tot') +
+        item('13ª teorica <small>annua</small>', c.hImp) +
+        item(`${ciaLbl} <small>${per}</small>`, cr, fxi.length ? 'fixed' : '', fxi.length ? nota(fixTitle(fxi)) : '') +
+        (S.vista === 'completa'
+          ? item(`Maggiorabili <small>${per}</small>`, tm) +
+            item('Retribuzione TFR teorica', c.tfrTeorica) +
+            item(`Retribuzione TFR valutabile <small>${P.ggLav ? `${P.ggLav}/${P.ggMese} gg` : 'mese intero'}</small>`, c.tfrValutabile)
+          : '') +
+        '</dl>' +
+        (S.vista === 'completa' ? `<p class="fcard__sub">Voci fisse e continuative, € ${perPl}</p><dl class="fcard__voci">${voci.join('')}</dl>` : '') +
+        '</article>';
     });
     h += '</tbody>';
     const t = $('#res-table');
+    t.classList.toggle('vista-essenziale', S.vista !== 'completa');
     t.innerHTML = h;
     const r1 = t.querySelector('thead tr');
     t.style.setProperty('--h1', r1.getBoundingClientRect().height + 'px');
+    $('#res-cards').innerHTML = cards;
     S.csv = { name: `stanizzi_${S.q}_${S.d}.csv`, rows: csv };
 
     if (prev) renderConfronto(p, prev, opts);
+  }
+
+  // Intestazione visibile solo in stampa: riassume i parametri, che in stampa sono nascosti.
+  function renderPrintHead(P, p, era) {
+    const oggi = new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const righe = [
+      ['Qualifica', esc(P.q.nome)],
+      ['Data di riferimento', fdate(S.d)],
+      ['Ore settimanali', `${P.ore} su ${P.oreMax}`],
+      ['Importi delle voci', P.mode === 'mensile' ? 'mensili' : 'annuali'],
+      ['Giorni retribuiti', P.ggLav ? `${P.ggLav} su ${P.ggMese}` : 'mese intero'],
+      ['Fonte del periodo', `${era === 3 ? 'CCNL 2025-27' : 'Archivio storico'}, ${periodText(p)}`],
+      ['Elaborato il', oggi],
+    ];
+    $('#print-head').innerHTML = '<p class="print-head__title">Tabelle Stanizzi · Calcolo per data</p>' +
+      `<dl>${righe.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` +
+      '<p class="print-head__note">Importi lordi da verificare sul caso concreto.</p>';
   }
 
   function renderConfronto(p, prev, opts) {
@@ -363,7 +430,7 @@
       if (!o) return;
       const a = calc(o, opts), b = calc(f, opts);
       const fa = a.totalFissa * opts.ratio, fb = b.totalFissa * opts.ratio;
-      h += `<tr><td>${esc(f.d)}</td><td>${eur(fa)}</td><td>${eur(fb)}</td><td class="tot">${delta(fb - fa)}</td>` +
+      h += `<tr><td>${esc(fasciaLabel(f.d))}</td><td>${eur(fa)}</td><td>${eur(fb)}</td><td class="tot">${delta(fb - fa)}</td>` +
         `<td>${eur(a.tfs)}</td><td>${eur(b.tfs)}</td><td class="tot">${delta(b.tfs - a.tfs)}</td></tr>`;
     });
     h += '</tbody></table></div>';
@@ -385,8 +452,8 @@
     renderCalcolo();
     const lbl = tipo === 'tfs' ? 'imponibile TFS' : 'imponibile TFR';
     out.innerHTML = diff <= 0.01
-      ? `<div class="msg msg--ok">L'importo corrisponde alla fascia <strong>${esc(best.d)}</strong> (${lbl} ${nf.format(best[tipo])} €). La riga è evidenziata nella tabella.</div>`
-      : `<div class="msg msg--warn">Nessuna corrispondenza esatta. La fascia più vicina è <strong>${esc(best.d)}</strong>: ${lbl} ${nf.format(best[tipo])} €, differenza ${nf.format(diff)} €.</div>`;
+      ? `<div class="msg msg--ok">L'importo corrisponde alla fascia <strong>${esc(fasciaLabel(best.d))}</strong> (${lbl} ${nf.format(best[tipo])} €). La fascia è evidenziata nei risultati.</div>`
+      : `<div class="msg msg--warn">Nessuna corrispondenza esatta. La fascia più vicina è <strong>${esc(fasciaLabel(best.d))}</strong>: ${lbl} ${nf.format(best[tipo])} €, differenza ${nf.format(diff)} €.</div>`;
   }
 
   // ---------- TFR per periodo ----------
@@ -564,8 +631,8 @@
       const s = p.fasce.map((f) => f.d).join('|');
       if (s !== sig) {
         sig = s;
-        h += `<tr class="era${first ? ' first' : ''}"><th>Periodo</th>${p.fasce.map((f) => `<th class="fx">${esc(f.d)}</th>`).join('')}</tr>`;
-        csv.push(['Periodo', 'Dal', 'Al', 'Tipo', ...p.fasce.map((f) => f.d)]);
+        h += `<tr class="era${first ? ' first' : ''}"><th>Periodo</th>${p.fasce.map((f) => `<th class="fx">${esc(fasciaLabel(f.d))}</th>`).join('')}</tr>`;
+        csv.push(['Periodo', 'Dal', 'Al', 'Tipo', ...p.fasce.map((f) => fasciaLabel(f.d))]);
         first = false;
       }
       const next = rows[idx + 1] && rows[idx + 1].p.fasce.map((f) => f.d).join('|') === s ? rows[idx + 1].p : null;
@@ -690,13 +757,13 @@
       if (refocus && c.isConnected) c.focus();
     }
     document.addEventListener('click', (e) => {
-      const c = e.target.closest('td[data-nota]');
+      const c = e.target.closest('[data-nota]');
       if (c) { if (c === cell) close(); else open(c); return; }
       if (!pop.contains(e.target)) close();
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && cell) { close(true); return; }
-      const c = e.target.closest && e.target.closest('td[data-nota]');
+      const c = e.target.closest && e.target.closest('[data-nota]');
       if (c && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
         if (c === cell) close(); else open(c);
@@ -777,6 +844,33 @@
       $('#q').value = S.q; $('#u-q').value = S.q; $('#d').value = S.d; S.hit = null; setOre();
       applyHash();
       renderCalcolo(); setView(S.view);
+    });
+
+    // vista essenziale / completa del calcolo
+    S.vista = store.get(VISTA_KEY) === 'completa' ? 'completa' : 'essenziale';
+    document.querySelectorAll('input[name="vista"]').forEach((r) => {
+      r.checked = r.value === S.vista;
+      r.addEventListener('change', () => { S.vista = r.value; store.set(VISTA_KEY, r.value); renderCalcolo(); });
+    });
+    // al passaggio da mobile a schermo largo la tabella torna visibile: ricalcola l'altezza dell'intestazione
+    const narrow = window.matchMedia('(max-width: 640px)');
+    const onNarrow = () => { if (S.view === 'calcolo') renderCalcolo(); };
+    if (narrow.addEventListener) narrow.addEventListener('change', onNarrow); else narrow.addListener(onNarrow);
+
+    $('#jump-res').addEventListener('click', () => {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      $('#res-title').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      $('#res-title').focus({ preventScroll: true });
+    });
+
+    // tema chiaro / scuro / automatico (applicato prima nel <head> per evitare il lampo)
+    const tema = store.get(TEMA_KEY);
+    document.querySelectorAll('input[name="tema"]').forEach((r) => {
+      r.checked = r.value === (tema === 'light' || tema === 'dark' ? tema : 'auto');
+      r.addEventListener('change', () => {
+        if (r.value === 'auto') { delete document.documentElement.dataset.theme; store.set(TEMA_KEY, null); }
+        else { document.documentElement.dataset.theme = r.value; store.set(TEMA_KEY, r.value); }
+      });
     });
 
     renderFonti();
