@@ -10,7 +10,7 @@
   const MAIN_ORDER = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'm', 'n'];
   const LABEL = {
     a: 'Tabellare', b: 'Ind. funzione', c: 'Vacanza contr.', d: 'Art. 7 L. 438/92', e: 'IIS',
-    f: 'Pos. econ. ATA', g: 'IVC', m: 'IVC 2025', n: 'Anticipo CCNL', l: 'RPD', h: '13ª', i: 'CIA',
+    f: 'Pos. econ. ATA', g: 'IVC', m: 'IVC 2025', n: 'Anticipo CCNL', l: 'RPD', h: '13ª', i: 'CIA', p: 'Ind. direzione',
   };
   const ERAS = [
     { label: 'Classi biennali (1990-1995)' },
@@ -127,7 +127,7 @@
       if (countsFor13th(voce)) base13 += imp;
     });
     const hImp = Math.round(base13 / 12 * 100) / 100 * ratio;
-    const ciaRpd = v.i ?? v.l ?? 0;
+    const ciaRpd = v.i ?? v.l ?? v.p ?? 0; // CIA (ATA), RPD (docenti) o indennità di direzione parte fissa (DSGA)
     const mensileFisse = totalFissa / 12 * ratio;
     const tfrBase = date >= TFR_DAL ? mensileFisse : 0;
     const tfrUlteriore = date >= TFR_ACCESSORI_DAL ? ciaRpd / 12 * ratio : 0;
@@ -277,9 +277,12 @@
     $('#res-title').textContent = P.q.nome;
     $('#confronto').innerHTML = '';
     if (!oreValide || !p) {
-      const first = D.periodi[seriesId(S.q)][0].dal;
+      const serie = D.periodi[seriesId(S.q)];
+      const first = serie[0].dal, last = serie[serie.length - 1];
       const message = oreValide
-        ? `Nessun importo per ${esc(P.q.nome)} al ${fdate(S.d)}. I dati di questa qualifica partono dal ${fdate(first)}: scegli una data successiva.`
+        ? (S.d < first
+          ? `Nessun importo per ${esc(P.q.nome)} al ${fdate(S.d)}. I dati di questa qualifica partono dal ${fdate(first)}: scegli una data successiva.`
+          : `Nessun importo per ${esc(P.q.nome)} al ${fdate(S.d)}. I dati di questa qualifica arrivano al ${fdate(last.al || last.dal)}: scegli una data precedente.`)
         : `Inserisci un numero intero da 1 a ${P.oreMax} per le ore settimanali.`;
       $('#res-facts').innerHTML = '';
       $('#res-notes').innerHTML = `<div class="msg msg--err">${message}</div>`;
@@ -315,7 +318,7 @@
     const per = P.mode === 'mensile' ? 'mensile' : 'annuo';
 
     const perPl = per === 'mensile' ? 'mensili' : 'annui';
-    const ciaLbl = hasL ? 'RPD' : 'CIA';
+    const ciaLbl = hasL ? 'RPD' : present.has('p') ? 'Ind. direzione' : 'CIA';
     // c-x: solo vista completa; c-e: solo vista essenziale (vedi style.css)
     let h = '<thead><tr>';
     h += '<th rowspan="2">Fascia</th>';
@@ -721,7 +724,7 @@
     }
     return 0;
   }
-  const VOCE_FIX = { ciarpd: ['i'], stip: ['a', 'e'], a: ['a'], fisse: ['a'], passweb: ['a'], tfs: ['a'], tfr: ['a'], 'tfr-tot': ['a', 'i'], 'tfr-ulteriore': ['i'] };
+  const VOCE_FIX = { ciarpd: ['i', 'p'], stip: ['a', 'e'], a: ['a'], fisse: ['a'], passweb: ['a'], tfs: ['a'], tfr: ['a'], 'tfr-tot': ['a', 'i'], 'tfr-ulteriore': ['i'] };
 
   function renderUnified() {
     const q = $('#u-q').value;
@@ -814,11 +817,14 @@
     $('#fonti').innerHTML = `
       <h2>Cosa contiene il sito</h2>
       <p>Le tabelle riuniscono in un'unica serie l'archivio storico Stanizzi (dal 1° maggio 1990 al 2025) e gli importi del CCNL Istruzione e Ricerca 2025-2027. Dal 1° gennaio 2025 valgono gli importi rideterminati dal nuovo contratto; quelli pagati nel 2025 prima del rinnovo, comprensivi dell'IVC 2025, restano consultabili nel confronto e nella tabella unica.</p>
-      <p>Il CCNL 2025-2027 è stato sottoscritto in via definitiva il 1° luglio 2026 e conferma l'ipotesi del 1° aprile 2026. Gli aumenti tabellari decorrono dal 1° gennaio 2025, 2026 e 2027; CIA e RPD aumentano dal 1° gennaio 2027. Le posizioni economiche ATA restano agli importi in vigore (700, 1.300 e 2.000 € annui).</p>
+      <p>Il CCNL 2025-2027 è stato sottoscritto in via definitiva il 1° luglio 2026 e conferma l'ipotesi del 1° aprile 2026. Gli aumenti tabellari decorrono dal 1° gennaio 2025, 2026 e 2027; CIA, RPD e indennità di direzione parte fissa del DSGA aumentano dal 1° gennaio 2027. Le posizioni economiche ATA restano agli importi in vigore (700 € per i collaboratori, 800 € per i collaboratori dei servizi, 1.300 e 2.000 € per gli assistenti).</p>
+      <p>Per il CCNL 2025-2027 il collaboratore scolastico dei servizi segue l’area degli operatori, l’assistente tecnico (con cuoco, infermiere e guardarobiere) l’area degli assistenti e il DSGA l’area dei funzionari ed elevata qualificazione della tabella A2; il tabellare è al netto dell’IIS, come nelle altre qualifiche. Il coordinatore amministrativo e tecnico non ha una riga nelle tabelle del nuovo contratto, quindi i suoi dati si fermano al 2025; i direttivi e capi d’istituto si fermano al 2000, con il passaggio alla dirigenza.</p>
 
       <h2>Correzioni ai dati</h2>
       <p>Gli importi storici dei profili disponibili sono stati confrontati con il foglio Stanizzi del 1° aprile 2026. I tabellari, la RPD e il CIA dal 2024 al 2027 sono stati verificati con le tabelle A2, A3 e A5 dei rispettivi CCNL. Le correzioni già recepite compaiono sottolineate in rosso.</p>
       <div class="table-scroll"><table class="grid grid--plain"><thead><tr><th>Qualifica</th><th>Fasce</th><th>Dal</th><th>Voce</th><th>Prima</th><th>Corretto</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <h3>Fasce invertite per il collaboratore dei servizi con prima posizione economica (2006-2023)</h3>
+      <p>Nel foglio originale, in ${(D.note_fonte?.fasce_invertite_2b || []).length} periodi tra il 2006 e il 2023, le fasce del collaboratore scolastico dei servizi con prima posizione economica sono in ordine inverso: alla fascia «0–8 anni» corrispondono gli importi dei «35 anni e oltre» e viceversa. La tredicesima riportata è coerente con gli importi spostati, quindi le righe sono state rimesse nell’ordine corretto senza cambiare alcun importo. Gli importi coincidono con quelli del collaboratore dei servizi senza posizione economica.</p>
       <h3>Classi oltre i 40 anni nella secondaria di II grado (1990-1995)</h3>
       <p>Nel foglio originale le ultime due classi del docente laureato di secondaria di II grado erano entrambe etichettate «40 e oltre». Gli importi seguono la stessa progressione biennale delle classi precedenti (circa 310 € annui di tabellare per classe), quindi sono state rinominate «40–41 anni» e «42 anni e oltre». Gli importi non sono stati modificati.</p>
       <h3>La tredicesima nel 2010</h3>
@@ -833,7 +839,7 @@
         <li><strong>Voci fisse e continuative.</strong> Somma del tabellare, dell’IIS, delle posizioni economiche, dell’IVC e delle voci storiche fisse.</li>
         <li><strong>13ª teorica.</strong> Somma delle voci annue tredicesimabili divisa per 12, come nella scheda di calcolo Stanizzi. Se l’archivio riporta un importo diverso, lo vedi toccando o selezionando la cella.</li>
         <li><strong>Voce unica PassWeb.</strong> Voci fisse, maggiorazione del 18% sulle voci previste e tredicesima teorica, su base annua.</li>
-        <li><strong>Imponibili mensili TFS e TFR.</strong> Per un mese ordinario, l’80% delle voci mensili comuni. Dal 1° gennaio 2006 il CIA o la RPD, se spettanti, concorrono al 100% nel campo «Ulteriore imponibile TFR». L’imponibile TFR complessivo somma le due parti; nella denuncia restano in campi separati. I valori TFR sono consultabili dal 30 maggio 2000. Il regime applicabile dipende dal rapporto di lavoro.</li>
+        <li><strong>Imponibili mensili TFS e TFR.</strong> Per un mese ordinario, l’80% delle voci mensili comuni. Dal 1° gennaio 2006 il CIA, la RPD o, per il DSGA, l’indennità di direzione parte fissa, se spettanti, concorrono al 100% nel campo «Ulteriore imponibile TFR». L’imponibile TFR complessivo somma le due parti; nella denuncia restano in campi separati. I valori TFR sono consultabili dal 30 maggio 2000. Il regime applicabile dipende dal rapporto di lavoro.</li>
         <li><strong>Retribuzione TFR teorica e valutabile.</strong> La teorica è la retribuzione tabellare su base mensile: un dodicesimo di tabellare, IIS, posizione economica e IVC, più il CIA o la RPD dal 2006 se spettanti, rapportata all’orario, senza tredicesima, senza abbattimento all’80% e senza riduzioni per giorni o assenze. Va indicata su base mensile anche quando la denuncia copre più mesi. La valutabile stima le voci utili, compreso il CIA o la RPD dal 2006 se spettanti, in proporzione ai giorni retribuiti indicati. In ListaPosPA si usa quanto effettivamente corrisposto, con la tredicesima valorizzata nel mese di pagamento.</li>
         <li><strong>TFR per periodo.</strong> Il calcolo usa le date di servizio, estremi inclusi, e la fascia corrispondente all’anzianità stipendiale. Le frazioni di mese si stimano in trentesimi. Per un mese intero si usa l’intero importo mensile, ripartito per giorni di calendario se cambia il tabellare all’interno del mese. Se cambiano ore o anzianità stipendiale, calcola separatamente ciascun intervallo.</li>
         <li><strong>Part-time.</strong> Gli importi sono riproporzionati alle ore settimanali del contratto. Il tempo pieno è di 24 ore nella primaria (22 di insegnamento e 2 di programmazione), 25 nell’infanzia (27 fino al 31 agosto 1990), 18 nella secondaria e 36 per il personale ATA.</li>
