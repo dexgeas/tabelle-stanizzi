@@ -251,6 +251,7 @@ table.grid { border-collapse: separate; border-spacing: 0; width: 100%; font-fam
 .grid tbody tr:hover td { background: var(--verde-soft); }
 .grid td.tot { font-weight: 700; }
 .grid td.key { font-weight: 700; color: var(--verde); }
+.grid th small { font-weight: 400; color: var(--muted); }
 .grid .nil { color: var(--line-strong); }
 .grid .calc { color: var(--muted); font-size: .78rem; margin-left: 3px; }
 .grid tr.hit td { background: var(--hl) !important; }
@@ -484,3 +485,4 @@ td.anom { background: var(--rosso-soft); cursor: help; }
 @media print {
   .grid--tfr tfoot th, .grid--tfr tfoot td { position: static; }
 }
+.grid--tfr.no-ult td.tfr-80 { font-weight: 700; color: var(--verde); }
