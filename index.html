@@ -169,7 +169,7 @@
       <section id="tfr-summary" class="tfr-summary" aria-label="Totali del periodo" hidden></section>
       <div class="tfr-note tfr-legend">
         <p><strong>Teorica:</strong> importo di un mese intero all’orario indicato. <strong>Valutabile:</strong> voci ordinarie, con RPD o CIA se spettanti, in trentesimi per le frazioni di mese.</p>
-        <p><strong>Imponibile TFS:</strong> 80% delle voci fisse mensili. <strong>Imponibile TFR:</strong> 80% della teorica. <strong>Ulteriore TFR:</strong> RPD o CIA al 100%, dal 2006. Nelle frazioni di mese anche gli imponibili sono in trentesimi.</p>
+        <p><strong>Imponibile TFS:</strong> 80% delle voci fisse mensili. <strong>Imponibile TFR complessivo:</strong> 80% della teorica più RPD o CIA al 100%, dal 2006, se spettanti. Nella denuncia le due parti vanno in campi separati: <strong>TFR 80%</strong> e <strong>ulteriore TFR</strong>. Nelle frazioni di mese anche gli imponibili sono in trentesimi.</p>
         <p>I totali sommano le righe arrotondate al centesimo. Nella teorica ogni mese conta una volta, per intero. Per PassWeb verifica sul cedolino o in ListaPosPA assenze non retribuite, tredicesima e arretrati pagati.</p>
       </div>
       <div id="tfr-output" class="table-scroll table-scroll--tall" hidden>
@@ -180,7 +180,8 @@
             <th scope="col">Teorica<br>mensile (€)</th>
             <th scope="col">Valutabile<br>stimata (€)</th>
             <th scope="col">Imponibile<br>TFS (€)</th>
-            <th scope="col">Imponibile<br>TFR 80% (€)</th>
+            <th scope="col" class="tfr-ult">Imponibile TFR<br>complessivo (€)</th>
+            <th scope="col" class="tfr-80">Imponibile<br>TFR 80% (€)</th>
             <th scope="col" class="tfr-ult">Ulteriore<br>TFR 100% (€)</th>
             <th scope="col">Fascia</th>
           </tr></thead>
@@ -207,6 +208,7 @@
           <option value="ciarpd">CIA o RPD</option>
           <option value="passweb">Voce unica PassWeb</option>
           <option value="tfs">Imponibile TFS mensile</option>
+          <option value="tfr-tot">Imponibile TFR complessivo mensile (80% + CIA/RPD)</option>
           <option value="tfr">Imponibile TFR mensile (80%)</option>
           <option value="tfr-ulteriore">Ulteriore imponibile TFR mensile (100%)</option>
         </select>
