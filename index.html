@@ -6,9 +6,8 @@
 <title>Tabelle Stanizzi</title>
 <meta name="description" content="Tabelle stipendiali del comparto scuola dal 1990 al CCNL 2025-2027: importi per fascia, imponibili TFS e TFR, voce unica PassWeb.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Titillium+Web:wght@400;600;700&display=swap" rel="stylesheet">
+<meta name="color-scheme" content="light dark">
+<script>try{var t=localStorage.getItem('stanizzi-tema');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;}catch(e){}</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,6 +17,12 @@
       <h1>Tabelle Stanizzi</h1>
       <p>Retribuzioni del comparto scuola dal 1990 al CCNL 2025-27, con imponibili TFS, TFR e voce PassWeb</p>
     </div>
+    <fieldset class="theme" id="tema">
+      <legend class="sr-only">Tema</legend>
+      <label title="Tema automatico, come il dispositivo"><input type="radio" name="tema" value="auto" checked><span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg><span class="sr-only">Automatico</span></span></label>
+      <label title="Tema chiaro"><input type="radio" name="tema" value="light"><span><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.6" fill="currentColor"/><path d="M10 1.8v2.4M10 15.8v2.4M1.8 10h2.4M15.8 10h2.4M4.2 4.2l1.7 1.7M14.1 14.1l1.7 1.7M4.2 15.8l1.7-1.7M14.1 5.9l1.7-1.7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span class="sr-only">Chiaro</span></span></label>
+      <label title="Tema scuro"><input type="radio" name="tema" value="dark"><span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 12.6A6.8 6.8 0 0 1 7.4 4.5a6.8 6.8 0 1 0 8.1 8.1z" fill="currentColor"/></svg><span class="sr-only">Scuro</span></span></label>
+    </fieldset>
     <nav class="views" role="tablist" aria-label="Sezioni">
       <button role="tab" id="tab-calcolo" aria-controls="view-calcolo" aria-selected="true">Calcolo per data</button>
       <button role="tab" id="tab-tfr" aria-controls="view-tfr" aria-selected="false">TFR per periodo</button>
@@ -73,6 +78,8 @@
         <label><input type="radio" name="mode" value="annuale"><span>Annuali</span></label>
       </fieldset>
 
+      <button type="button" class="btn btn--ghost jump" id="jump-res">Vai ai risultati ↓</button>
+
       <div class="reverse">
         <h3>Ricerca inversa</h3>
         <p>Inserisci un imponibile mensile noto per trovare la fascia corrispondente.</p>
@@ -93,21 +100,30 @@
     </form>
 
     <div class="result">
+      <div class="print-head" id="print-head"></div>
       <div class="result-head">
         <div>
-          <h2 id="res-title">Importi</h2>
+          <h2 id="res-title" tabindex="-1">Importi</h2>
           <dl class="facts" id="res-facts"></dl>
         </div>
-        <button type="button" class="btn btn--ghost" id="csv-calcolo">Scarica CSV</button>
+        <div class="result-tools">
+          <fieldset class="seg seg--inline" id="vista">
+            <legend>Vista</legend>
+            <label><input type="radio" name="vista" value="essenziale" checked><span>Essenziale</span></label>
+            <label><input type="radio" name="vista" value="completa"><span>Completa</span></label>
+          </fieldset>
+          <button type="button" class="btn btn--ghost" id="csv-calcolo" title="Il file contiene sempre tutte le colonne">Scarica CSV</button>
+        </div>
       </div>
       <div id="res-notes"></div>
-      <div class="table-scroll"><table class="grid" id="res-table"></table></div>
+      <div class="table-scroll table-scroll--calc"><table class="grid" id="res-table"></table></div>
+      <div class="fcards" id="res-cards"></div>
       <div id="confronto"></div>
     </div>
   </section>
 
   <section id="view-tfr" role="tabpanel" aria-labelledby="tab-tfr" class="view" hidden>
-    <form class="params" id="tfr-params" autocomplete="off">
+    <form class="params" id="tfr-params" autocomplete="off" novalidate>
       <h2>Periodo di servizio</h2>
       <label class="field">
         <span>Qualifica</span>
@@ -115,11 +131,11 @@
       </label>
       <label class="field">
         <span>Dal</span>
-        <input type="date" id="tfr-dal" required>
+        <input type="date" id="tfr-dal" required aria-describedby="tfr-status">
       </label>
       <label class="field">
         <span>Al</span>
-        <input type="date" id="tfr-al" required>
+        <input type="date" id="tfr-al" required aria-describedby="tfr-status">
       </label>
       <label class="field">
         <span>Ore settimanali</span>
@@ -128,7 +144,7 @@
       </label>
       <label class="field">
         <span>Anzianità stipendiale (anni compiuti)</span>
-        <input type="number" id="tfr-anz" min="0" step="1" value="0" inputmode="numeric" required>
+        <input type="number" id="tfr-anz" min="0" max="60" step="1" value="0" inputmode="numeric" required>
       </label>
       <label class="check">
         <input type="checkbox" id="tfr-accessori" checked>
@@ -147,19 +163,29 @@
           <h2>Retribuzioni TFR</h2>
           <dl class="facts" id="tfr-facts" hidden></dl>
         </div>
+        <button type="button" class="btn btn--ghost" id="csv-tfr" disabled>Scarica CSV</button>
       </div>
-      <p class="tfr-note">La teorica vale per un mese intero all’orario indicato. La valutabile stima le voci ordinarie in trentesimi per le frazioni di mese. Per PassWeb, verifica sul cedolino o in ListaPosPA le assenze non retribuite, la tredicesima e gli arretrati effettivamente pagati.</p>
-      <p id="tfr-status" class="tfr-note" role="status">Inserisci le date del periodo, estremi inclusi.</p>
+      <p id="tfr-status" class="tfr-note" role="status" aria-live="polite">Inserisci le date del periodo, estremi inclusi.</p>
+      <section id="tfr-summary" class="tfr-summary" aria-label="Totali del periodo" hidden></section>
+      <div class="tfr-note tfr-legend">
+        <p><strong>Teorica:</strong> importo di un mese intero all’orario indicato. <strong>Valutabile:</strong> voci ordinarie, con RPD o CIA se spettanti, in trentesimi per le frazioni di mese.</p>
+        <p><strong>Imponibile TFS:</strong> 80% delle voci fisse mensili. <strong>Imponibile TFR:</strong> 80% della teorica. <strong>Ulteriore TFR:</strong> RPD o CIA al 100%, dal 2006. Nelle frazioni di mese anche gli imponibili sono in trentesimi.</p>
+        <p>I totali sommano le righe arrotondate al centesimo. Nella teorica ogni mese conta una volta, per intero. Per PassWeb verifica sul cedolino o in ListaPosPA assenze non retribuite, tredicesima e arretrati pagati.</p>
+      </div>
       <div id="tfr-output" class="table-scroll table-scroll--tall" hidden>
-        <table class="grid grid--tfr" id="tfr-table" aria-label="Retribuzioni TFR per mese di servizio">
+        <table class="grid grid--tfr" id="tfr-table" aria-label="Retribuzioni e imponibili TFR per mese di servizio">
           <thead><tr>
             <th scope="col">Periodo</th>
+            <th scope="col">Giorni<br>di servizio</th>
             <th scope="col">Teorica<br>mensile (€)</th>
             <th scope="col">Valutabile<br>stimata (€)</th>
-            <th scope="col">Giorni<br>di servizio</th>
+            <th scope="col">Imponibile<br>TFS (€)</th>
+            <th scope="col">Imponibile<br>TFR 80% (€)</th>
+            <th scope="col" class="tfr-ult">Ulteriore<br>TFR 100% (€)</th>
             <th scope="col">Fascia</th>
           </tr></thead>
           <tbody></tbody>
+          <tfoot></tfoot>
         </table>
       </div>
     </div>

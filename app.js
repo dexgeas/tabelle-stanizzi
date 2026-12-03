@@ -18,12 +18,16 @@
     { label: 'Sei fasce (2016-2024)' },
     { label: 'CCNL 2025-2027' },
   ];
-  const T0 = Date.parse('1990-05-01');
-  const T1 = Date.parse('2028-01-01');
+  // Estremi della linea del tempo ricavati dai dati: al prossimo CCNL non serve toccarli.
+  const ALL_DAL = Object.values(D.periodi).flat().map((p) => p.dal).sort();
+  const FIRST_YEAR = +ALL_DAL[0].slice(0, 4);
+  const LAST_YEAR = +ALL_DAL[ALL_DAL.length - 1].slice(0, 4);
+  const T0 = Date.parse(ALL_DAL[0]);
+  const T1 = Date.parse(`${LAST_YEAR + 1}-01-01`);
 
   // ---------- helpers ----------
   const centesimi = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
-  const nf = new Intl.NumberFormat('it-IT', centesimi);
+  const nf = new Intl.NumberFormat('it-IT', { ...centesimi, useGrouping: 'always' }); // 1.047,60 e non 1047,60
   const csvFormat = new Intl.NumberFormat('it-IT', { ...centesimi, useGrouping: false });
   const eur = (v) => (!v ? '<span class="nil">—</span>' : nf.format(v));
   const csvNum = (v) => (v ? csvFormat.format(v) : '');
@@ -38,13 +42,79 @@
   const findPeriod = (q, d) => D.periodi[seriesId(q)].find((p) => inPeriod(p, d));
   const findPrev = (q, d) => (D.previgenti[seriesId(q)] || []).find((p) => inPeriod(p, d));
   const periodText = (p) => (p.al ? `dal ${fdate(p.dal)} al ${fdate(p.al)}` : `dal ${fdate(p.dal)} in poi`);
-  const today = () => new Date().toISOString().slice(0, 10);
+  const today = () => {
+    const n = new Date(); // data locale, non UTC
+    return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+  };
+
+  // Importi scritti all'italiana o all'inglese: 1.163,78 · 1163,78 · 1163.78 · 1.163 · € 1.163,78.
+  // Restituisce NaN se l'importo non è valido o è ambiguo (es. 1,163).
+  function parseImporto(input) {
+    let s = String(input).replace(/[\s\u00a0\u202f]+/g, ' ').replace(/^\s*(€|eur(o)?)\s*/i, '').replace(/\s*(€|eur(o)?)\s*$/i, '').trim();
+    if (/\s/.test(s)) { // spazi ammessi solo come separatore delle migliaia: 1 163,78
+      if (!/^\d{1,3}( \d{3})+([.,]\d{1,2})?$/.test(s)) return NaN;
+      s = s.replace(/ /g, '');
+    }
+    if (!/^\d[\d.,]*$/.test(s) || /[.,]$/.test(s)) return NaN;
+    const seps = s.match(/[.,]/g) || [];
+    const kinds = new Set(seps);
+    let int = s, dec = '';
+    if (kinds.size === 2) {
+      const last = seps[seps.length - 1];
+      const th = last === ',' ? '.' : ',';
+      if (s.split(last).length !== 2) return NaN;
+      [int, dec] = s.split(last);
+      if (!new RegExp(`^\\d{1,3}(\\${th}\\d{3})+$`).test(int) || !/^\d{1,2}$/.test(dec)) return NaN;
+      int = int.split(th).join('');
+    } else if (kinds.size === 1) {
+      const sep = seps[0];
+      const parts = s.split(sep);
+      if (parts.length > 2) { // solo migliaia: 1.163.450
+        if (!new RegExp(`^\\d{1,3}(\\${sep}\\d{3})+$`).test(s)) return NaN;
+        int = parts.join('');
+      } else if (/^\d{1,2}$/.test(parts[1])) {
+        [int, dec] = parts;
+      } else if (parts[1].length === 3 && sep === '.' && /^[1-9]\d{0,2}$/.test(parts[0])) {
+        int = parts.join(''); // 1.163 = 1163 euro
+      } else return NaN;
+    }
+    if (int.length > 1 && int[0] === '0') return NaN;
+    return Number(dec ? `${int}.${dec}` : int);
+  }
+  // Solo per la visualizzazione: f.d resta la chiave dei dati ("Da 0 A 8", "Da 35+").
+  const fasciaLabel = (d) => {
+    const m = /^Da (\d+)(?: A (\d+)|(\+))$/.exec(String(d).trim());
+    if (!m) return String(d);
+    if (m[3]) return `${m[1]} anni e oltre`;
+    return m[1] === m[2] ? `${m[1]} anni` : `${m[1]}–${m[2]} anni`;
+  };
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* archiviazione non disponibile */ } },
+  };
+  const VISTA_KEY = 'stanizzi-vista';
+  const TEMA_KEY = 'stanizzi-tema';
 
   const FIXED = new Map();
   const SRC = { 'CCNL 25-27': 'ccnl2527', storico: 'storico' };
   D.correzioni.forEach((c) => FIXED.set(`${SRC[c.dataset]}|${c.q}|${c.dal}|${c.f}|${c.voce}`, c));
   const fixedFor = (q, p, f, voci) => voci.map((v) => FIXED.get(`${p.src}|${seriesId(q)}|${p.dal}|${f}|${v}`)).filter(Boolean);
   const anomalyFor = (q, dal, f) => D.anomalie.find((a) => a.q === seriesId(q) && a.f === f && (a.dal ? a.dal === dal : dal <= a.dal_max));
+  // Note delle celle: testo in data-nota, letto dai lettori di schermo tramite aria-describedby
+  // e mostrato a tutti nel popover (tap, click o Invio sulla cella).
+  const NOTE_IDS = new Map();
+  function nota(text) {
+    if (!NOTE_IDS.has(text)) {
+      let box = document.getElementById('note-testi');
+      if (!box) { box = document.createElement('div'); box.id = 'note-testi'; box.hidden = true; document.body.appendChild(box); }
+      const span = document.createElement('span');
+      span.id = 'nota-' + (NOTE_IDS.size + 1);
+      span.textContent = text;
+      box.appendChild(span);
+      NOTE_IDS.set(text, span.id);
+    }
+    return ` tabindex="0" data-nota="${esc(text)}" aria-describedby="${NOTE_IDS.get(text)}"`;
+  }
   const fixTitle = (list) => list.map((c) => `Valore corretto (${LABEL[c.voce]}): era ${nf.format(c.prima)} €, ora ${nf.format(c.dopo)} €`).join('\n');
 
   function calc(fascia, { date, ratio = 1, ggLav = null, ggMese = 30, tfrAccessori = true }) {
@@ -86,14 +156,53 @@
   // ---------- state ----------
   const S = { view: 'calcolo', q: '1a', d: today(), hit: null, calcs: [], csv: null, ucsv: null };
 
+  // Chiavi brevi del link: o ore, gl giorni retribuiti, gm giorni del mese, m modalità (a = annuale),
+  // uq/uv/um/ud/up/uf impostazioni della Tabella unica. I valori predefiniti non vengono scritti.
+  const U_FROM_DEFAULT = 2016;
+  const intIn = (s, min, max) => (/^\d{1,4}$/.test(s || '') && +s >= min && +s <= max ? +s : null);
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1));
     if (h.get('q') && qById(h.get('q'))) S.q = h.get('q');
-    if (/^\d{4}-\d{2}-\d{2}$/.test(h.get('d') || '')) S.d = h.get('d');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(h.get('d') || '') && !isNaN(Date.parse(h.get('d')))) S.d = h.get('d');
     if (VIEWS.includes(h.get('v'))) S.view = h.get('v');
+    S.h = h;
+  }
+  // Applica ai campi le impostazioni lette dal link (dopo che le ore sono state portate al tempo pieno).
+  function applyHash() {
+    const h = S.h || new URLSearchParams();
+    const ore = $('#ore');
+    const o = intIn(h.get('o'), 1, +ore.max);
+    if (o) ore.value = o;
+    const gm = intIn(h.get('gm'), 28, 31);
+    $('#ggmese').value = gm || 30;
+    const gl = intIn(h.get('gl'), 1, 31);
+    $('#gglav').value = gl || '';
+    document.querySelector(`input[name="mode"][value="${h.get('m') === 'a' ? 'annuale' : 'mensile'}"]`).checked = true;
+    const uq = h.get('uq');
+    $('#u-q').value = uq && qById(uq) ? uq : S.q;
+    const uv = h.get('uv');
+    const voce = $('#u-voce');
+    voce.value = [...voce.options].some((op) => op.value === uv) ? uv : voce.options[0].value;
+    document.querySelector(`input[name="u-mode"][value="${h.get('um') === 'm' ? 'mensile' : 'annuale'}"]`).checked = true;
+    $('#u-delta').checked = h.get('ud') === '1';
+    $('#u-prev').checked = h.get('up') !== '0';
+    const uf = intIn(h.get('uf'), FIRST_YEAR, LAST_YEAR);
+    $('#u-from').value = uf || U_FROM_DEFAULT;
   }
   function writeHash() {
-    history.replaceState(null, '', `#v=${S.view}&q=${S.q}&d=${S.d}`);
+    const h = new URLSearchParams({ v: S.view, q: S.q, d: S.d });
+    const ore = $('#ore');
+    if (ore.validity.valid && ore.value && ore.value !== ore.max) h.set('o', ore.value);
+    if ($('#gglav').value) h.set('gl', $('#gglav').value);
+    if ($('#ggmese').value && $('#ggmese').value !== '30') h.set('gm', $('#ggmese').value);
+    if (document.querySelector('input[name="mode"]:checked').value === 'annuale') h.set('m', 'a');
+    if ($('#u-q').value && $('#u-q').value !== S.q) h.set('uq', $('#u-q').value);
+    if ($('#u-voce').selectedIndex > 0) h.set('uv', $('#u-voce').value);
+    if (document.querySelector('input[name="u-mode"]:checked').value === 'mensile') h.set('um', 'm');
+    if ($('#u-delta').checked) h.set('ud', '1');
+    if (!$('#u-prev').checked) h.set('up', '0');
+    if ($('#u-from').value && +$('#u-from').value !== U_FROM_DEFAULT) h.set('uf', $('#u-from').value);
+    history.replaceState(null, '', '#' + h.toString());
   }
 
   // ---------- views ----------
@@ -101,6 +210,7 @@
     S.view = v;
     VIEWS.forEach((k) => {
       $('#tab-' + k).setAttribute('aria-selected', String(k === v));
+      $('#tab-' + k).tabIndex = k === v ? 0 : -1; // roving tabindex: solo la scheda attiva entra nel Tab
       $('#view-' + k).hidden = k !== v;
     });
     $('.timeline-wrap').hidden = v === 'fonti' || v === 'tfr';
@@ -129,8 +239,8 @@
     $('#timeline').innerHTML = html;
 
     let axis = '';
-    for (let y = 1990; y <= 2025; y += 5) axis += `<span style="left:${pos(Date.parse(y + '-01-01'))}%">${y}</span>`;
-    axis += `<span style="left:${pos(Date.parse('2027-01-01'))}%">2027</span>`;
+    for (let y = FIRST_YEAR; y <= LAST_YEAR - 2; y += 5) axis += `<span style="left:${pos(Date.parse(y + '-01-01'))}%">${y}</span>`;
+    axis += `<span style="left:${pos(Date.parse(LAST_YEAR + '-01-01'))}%">${LAST_YEAR}</span>`;
     $('#timeline-axis').innerHTML = axis;
 
     const present = new Set(periods.map(eraOf));
@@ -170,6 +280,8 @@
       $('#res-facts').innerHTML = '';
       $('#res-notes').innerHTML = `<div class="msg msg--err">${message}</div>`;
       $('#res-table').innerHTML = '';
+      $('#res-cards').innerHTML = '';
+      $('#print-head').innerHTML = '';
       $('#csv-calcolo').disabled = true;
       S.calcs = []; S.csv = null;
       return;
@@ -182,6 +294,7 @@
       ['Ore', `${P.ore} su ${P.oreMax}`],
       ['Fonte', era === 3 ? '<span class="badge badge--new">CCNL 2025-27</span>' : '<span class="badge badge--old">Archivio storico</span>'],
     ].map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('');
+    renderPrintHead(P, p, era);
 
     if (P.ratio < 1) notes.push(['ok', `Importi riproporzionati a ${P.ore}/${P.oreMax} ore (coefficiente ${P.ratio.toFixed(4).replace('.', ',')}).`]);
     if (S.d < TFR_DAL) notes.push(['warn', 'Per la data scelta sono disponibili solo gli importi TFS.']);
@@ -197,64 +310,115 @@
     const opts = { date: S.d, ratio: P.ratio, ggLav: P.ggLav, ggMese: P.ggMese };
     const per = P.mode === 'mensile' ? 'mensile' : 'annuo';
 
+    const perPl = per === 'mensile' ? 'mensili' : 'annui';
+    const ciaLbl = hasL ? 'RPD' : 'CIA';
+    // c-x: solo vista completa; c-e: solo vista essenziale (vedi style.css)
     let h = '<thead><tr>';
     h += '<th rowspan="2">Fascia</th>';
-    h += `<th class="group" colspan="${main.length}">Voci fisse e continuative, € ${per === 'mensile' ? 'mensili' : 'annui'}</th>`;
+    h += `<th rowspan="2" class="c-e">Fisse e continuative<br><small>totale ${per}</small></th>`;
+    h += `<th class="group c-x" colspan="${main.length}">Voci fisse e continuative, € ${perPl}</th>`;
     h += '<th rowspan="2">13ª teorica<br><small>annua</small></th>';
-    h += `<th rowspan="2">${hasL ? 'RPD' : 'CIA'}<br><small>${per}</small></th>`;
-    h += `<th class="group g-tot" colspan="2">Totali, € ${per === 'mensile' ? 'mensili' : 'annui'}</th>`;
+    h += `<th rowspan="2">${ciaLbl}<br><small>${per}</small></th>`;
+    h += `<th class="group g-tot c-x" colspan="2">Totali, € ${perPl}</th>`;
     h += '<th rowspan="2">Voce unica PassWeb<br><small>annua</small></th>';
-    h += '<th class="group g-tfr" colspan="2">Retribuzione TFR, € mensili</th>';
+    h += '<th class="group g-tfr c-x" colspan="2">Retribuzione TFR, € mensili</th>';
     h += '<th class="group g-tfs" colspan="3">Imponibile, € mensili</th>';
     h += '</tr><tr>';
     main.forEach((k) => {
       const m = D.voci[k];
-      h += `<th title="${esc(m.n)}">${LABEL[k] || k}<div class="flags">` +
+      h += `<th class="c-x" title="${esc(m.n)}">${LABEL[k] || k}<div class="flags">` +
         `<b class="${countsFor13th(m) ? 'on' : ''}" title="${countsFor13th(m) ? 'Valutabile' : 'Non valutabile'} ai fini della 13ª">13ª</b>` +
         `<b class="${m.mag18 ? 'on' : ''}" title="${m.mag18 ? 'Maggiorabile' : 'Non maggiorabile'} del 18%">+18%</b></div></th>`;
     });
-    h += '<th>Fisse e cont.</th><th>Maggiorabili</th>';
-    h += `<th>Teorica</th><th>Valutabile<br><small>${P.ggLav ? `${P.ggLav}/${P.ggMese} gg` : 'mese intero'}</small></th>`;
+    h += '<th class="c-x">Fisse e cont.</th><th class="c-x">Maggiorabili</th>';
+    h += `<th class="c-x">Teorica</th><th class="c-x">Valutabile<br><small>${P.ggLav ? `${P.ggLav}/${P.ggMese} gg` : 'mese intero'}</small></th>`;
     h += '<th>TFS</th><th>TFR (80%)</th><th>Ulteriore TFR (100%)</th></tr></thead><tbody>';
 
-    const csv = [['Fascia', ...main.map((k) => D.voci[k].n), '13ª teorica', hasL ? 'RPD' : 'CIA', 'Fisse e continuative', 'Maggiorabili 18%', 'PassWeb', 'TFR teorica', 'TFR valutabile', 'Imponibile TFS', 'Imponibile TFR (80%)', 'Ulteriore imponibile TFR (100%)']];
+    const csv = [['Fascia', ...main.map((k) => D.voci[k].n), '13ª teorica', ciaLbl, 'Fisse e continuative', 'Maggiorabili 18%', 'PassWeb', 'TFR teorica', 'TFR valutabile', 'Imponibile TFS', 'Imponibile TFR (80%)', 'Ulteriore imponibile TFR (100%)']];
+    let cards = '';
     S.calcs = [];
     p.fasce.forEach((f) => {
       const c = calc(f, opts);
+      const fl = fasciaLabel(f.d);
       S.calcs.push({ f: f.f, d: f.d, tfs: c.tfs, tfr: c.tfr });
       const anom = anomalyFor(S.q, p.dal, f.f);
-      h += `<tr${S.hit === f.f ? ' class="hit"' : ''}>`;
-      h += `<td${anom ? ` class="anom" title="${esc(anom.nota)}"` : ''}>${esc(f.d)}</td>`;
-      const row = [f.d];
+      const hit = S.hit === f.f;
+      h += `<tr${hit ? ' class="hit"' : ''}>`;
+      h += `<td${anom ? ` class="anom"${nota(anom.nota)}` : ''}>${esc(fl)}</td>`;
+      const tf = (c.totalFissa / P.divisor) * P.ratio, tm = (c.totalMag18 / P.divisor) * P.ratio;
+      h += `<td class="tot c-e">${eur(tf)}</td>`;
+      const row = [fl];
+      const voci = [];
       main.forEach((k) => {
         const val = f.v[k] ? (f.v[k] / P.divisor) * P.ratio : 0;
         const fx = fixedFor(S.q, p, f.f, [k]);
-        h += `<td${fx.length ? ` class="fixed" title="${esc(fixTitle(fx))}"` : ''}><span class="v">${eur(val)}</span></td>`;
+        const attr = fx.length ? ` class="fixed"${nota(fixTitle(fx))}` : '';
+        h += `<td${fx.length ? ` class="fixed c-x"${nota(fixTitle(fx))}` : ' class="c-x"'}><span class="v">${eur(val)}</span></td>`;
+        voci.push(`<div${attr}><dt>${esc(LABEL[k] || k)}</dt><dd><span class="v">${eur(val)}</span></dd></div>`);
         row.push(csvNum(val));
       });
       const hOrig = (f.v.h ?? 0) * P.ratio;
       const hNota = hOrig && Math.abs(hOrig - c.hImp) >= 0.01
-        ? ` title="13ª registrata nell'archivio: ${nf.format(hOrig)} €"` : '';
+        ? nota(`13ª registrata nell'archivio: ${nf.format(hOrig)} €`) : '';
       h += `<td${hNota}>${eur(c.hImp)}</td>`;
       const cr = (c.ciaRpd / P.divisor) * P.ratio;
       const fxi = fixedFor(S.q, p, f.f, ['i']);
-      h += `<td${fxi.length ? ` class="fixed" title="${esc(fixTitle(fxi))}"` : ''}><span class="v">${eur(cr)}</span></td>`;
-      const tf = (c.totalFissa / P.divisor) * P.ratio, tm = (c.totalMag18 / P.divisor) * P.ratio;
-      h += `<td class="tot">${eur(tf)}</td><td class="tot">${eur(tm)}</td>`;
+      const fxiAttr = fxi.length ? ` class="fixed"${nota(fixTitle(fxi))}` : '';
+      h += `<td${fxiAttr}><span class="v">${eur(cr)}</span></td>`;
+      h += `<td class="tot c-x">${eur(tf)}</td><td class="tot c-x">${eur(tm)}</td>`;
       h += `<td class="key">${eur(c.passWeb)}</td>`;
-      h += `<td>${eur(c.tfrTeorica)}</td><td>${eur(c.tfrValutabile)}</td>`;
+      h += `<td class="c-x">${eur(c.tfrTeorica)}</td><td class="c-x">${eur(c.tfrValutabile)}</td>`;
       h += `<td class="key">${eur(c.tfs)}</td><td class="key">${eur(c.tfr)}</td><td>${eur(c.tfrUlteriore)}</td></tr>`;
       row.push(csvNum(c.hImp), csvNum(cr), csvNum(tf), csvNum(tm), csvNum(c.passWeb), csvNum(c.tfrTeorica), csvNum(c.tfrValutabile), csvNum(c.tfs), csvNum(c.tfr), csvNum(c.tfrUlteriore));
       csv.push(row);
+
+      const item = (label, val, cls = '', attr = '') => `<div class="${cls}"${attr}><dt>${label}</dt><dd><span class="v">${eur(val)}</span></dd></div>`;
+      cards += `<article class="fcard${hit ? ' hit' : ''}">` +
+        `<h3${anom ? ` class="anom"${nota(anom.nota)}` : ''}>${esc(fl)}${anom ? ' <small>da verificare</small>' : ''}</h3>` +
+        '<dl class="fcard__main">' +
+        item('Imponibile TFS <small>mensile</small>', c.tfs, 'key') +
+        item('Imponibile TFR <small>80%, mensile</small>', c.tfr, 'key') +
+        item('Ulteriore TFR <small>100%, mensile</small>', c.tfrUlteriore) +
+        item('Voce unica PassWeb <small>annua</small>', c.passWeb, 'key') +
+        item(`Fisse e continuative <small>${per}</small>`, tf, 'tot') +
+        item('13ª teorica <small>annua</small>', c.hImp, '', hNota) +
+        item(`${ciaLbl} <small>${per}</small>`, cr, fxi.length ? 'fixed' : '', fxi.length ? nota(fixTitle(fxi)) : '') +
+        (S.vista === 'completa'
+          ? item(`Maggiorabili <small>${per}</small>`, tm) +
+            item('Retribuzione TFR teorica', c.tfrTeorica) +
+            item(`Retribuzione TFR valutabile <small>${P.ggLav ? `${P.ggLav}/${P.ggMese} gg` : 'mese intero'}</small>`, c.tfrValutabile)
+          : '') +
+        '</dl>' +
+        (S.vista === 'completa' ? `<p class="fcard__sub">Voci fisse e continuative, € ${perPl}</p><dl class="fcard__voci">${voci.join('')}</dl>` : '') +
+        '</article>';
     });
     h += '</tbody>';
     const t = $('#res-table');
+    t.classList.toggle('vista-essenziale', S.vista !== 'completa');
     t.innerHTML = h;
     const r1 = t.querySelector('thead tr');
     t.style.setProperty('--h1', r1.getBoundingClientRect().height + 'px');
+    $('#res-cards').innerHTML = cards;
     S.csv = { name: `stanizzi_${S.q}_${S.d}.csv`, rows: csv };
 
     if (prev) renderConfronto(p, prev, opts);
+  }
+
+  // Intestazione visibile solo in stampa: riassume i parametri, che in stampa sono nascosti.
+  function renderPrintHead(P, p, era) {
+    const oggi = new Date().toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const righe = [
+      ['Qualifica', esc(P.q.nome)],
+      ['Data di riferimento', fdate(S.d)],
+      ['Ore settimanali', `${P.ore} su ${P.oreMax}`],
+      ['Importi delle voci', P.mode === 'mensile' ? 'mensili' : 'annuali'],
+      ['Giorni retribuiti', P.ggLav ? `${P.ggLav} su ${P.ggMese}` : 'mese intero'],
+      ['Fonte del periodo', `${era === 3 ? 'CCNL 2025-27' : 'Archivio storico'}, ${periodText(p)}`],
+      ['Elaborato il', oggi],
+    ];
+    $('#print-head').innerHTML = '<p class="print-head__title">Tabelle Stanizzi · Calcolo per data</p>' +
+      `<dl>${righe.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>` +
+      '<p class="print-head__note">Importi lordi da verificare sul caso concreto.</p>';
   }
 
   function renderConfronto(p, prev, opts) {
@@ -266,7 +430,7 @@
       if (!o) return;
       const a = calc(o, opts), b = calc(f, opts);
       const fa = a.totalFissa * opts.ratio, fb = b.totalFissa * opts.ratio;
-      h += `<tr><td>${esc(f.d)}</td><td>${eur(fa)}</td><td>${eur(fb)}</td><td class="tot">${delta(fb - fa)}</td>` +
+      h += `<tr><td>${esc(fasciaLabel(f.d))}</td><td>${eur(fa)}</td><td>${eur(fb)}</td><td class="tot">${delta(fb - fa)}</td>` +
         `<td>${eur(a.tfs)}</td><td>${eur(b.tfs)}</td><td class="tot">${delta(b.tfs - a.tfs)}</td></tr>`;
     });
     h += '</tbody></table></div>';
@@ -277,11 +441,10 @@
   function reverse() {
     const out = $('#rev-out');
     const tipo = $('#rev-tipo').value;
-    const raw = $('#rev-importo').value.trim().replace(/\./g, '').replace(',', '.');
-    const v = parseFloat(raw);
+    const v = parseImporto($('#rev-importo').value);
     if (!$('#ore').validity.valid) { $('#ore').reportValidity(); return; }
     if (!S.calcs.length) { out.innerHTML = '<div class="msg msg--err">Per questa data non ci sono importi: scegli prima una data coperta dai dati.</div>'; return; }
-    if (!raw || isNaN(v)) { out.innerHTML = '<div class="msg msg--err">Scrivi un importo mensile, ad esempio 1163,78.</div>'; return; }
+    if (!(v > 0)) { out.innerHTML = '<div class="msg msg--err">Scrivi un importo mensile, ad esempio 1163,78.</div>'; return; }
     if (tipo === 'tfr' && S.d < TFR_DAL) { out.innerHTML = '<div class="msg msg--err">Per questa data cerca sull’imponibile TFS.</div>'; return; }
     let best = null, diff = Infinity;
     S.calcs.forEach((c) => { const d = Math.abs(c[tipo] - v); if (d < diff) { diff = d; best = c; } });
@@ -289,8 +452,8 @@
     renderCalcolo();
     const lbl = tipo === 'tfs' ? 'imponibile TFS' : 'imponibile TFR';
     out.innerHTML = diff <= 0.01
-      ? `<div class="msg msg--ok">L'importo corrisponde alla fascia <strong>${esc(best.d)}</strong> (${lbl} ${nf.format(best[tipo])} €). La riga è evidenziata nella tabella.</div>`
-      : `<div class="msg msg--warn">Nessuna corrispondenza esatta. La fascia più vicina è <strong>${esc(best.d)}</strong>: ${lbl} ${nf.format(best[tipo])} €, differenza ${nf.format(diff)} €.</div>`;
+      ? `<div class="msg msg--ok">L'importo corrisponde alla fascia <strong>${esc(fasciaLabel(best.d))}</strong> (${lbl} ${nf.format(best[tipo])} €). La fascia è evidenziata nei risultati.</div>`
+      : `<div class="msg msg--warn">Nessuna corrispondenza esatta. La fascia più vicina è <strong>${esc(fasciaLabel(best.d))}</strong>: ${lbl} ${nf.format(best[tipo])} €, differenza ${nf.format(diff)} €.</div>`;
   }
 
   // ---------- TFR per periodo ----------
@@ -300,21 +463,36 @@
   const laterDate = (a, b) => a > b ? a : b;
   const earlierDate = (a, b) => a < b ? a : b;
   const serviceDays = (dal, al) => (Date.parse(al) - Date.parse(dal)) / DAY_MS + 1;
+  const cent = (v) => Math.round(v * 100); // importi in centesimi interi, per sommare senza errori
+  const fromCent = (c) => c / 100;
+  // Data completa: anno di quattro cifre dal 1990, giorno esistente nel calendario.
+  const completeDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && s >= '1990-01-01' && s <= '2099-12-31' && isoDay(Date.parse(s)) === s;
+  const tfrStart = (q) => laterDate(TFR_DAL, D.periodi[seriesId(q.id)][0].dal);
+  let tfrCsv = null;
 
+  // Non tocca mai le date mentre si scrivono: cambiare min/max di un campo data
+  // durante la digitazione azzera la parte già scritta (succede in Chrome ed Edge).
   function setTfrLimits(resetOre = false) {
     const q = qById($('#tfr-q').value);
-    const dal = $('#tfr-dal');
-    const al = $('#tfr-al');
+    const start = tfrStart(q);
+    ['#tfr-dal', '#tfr-al'].forEach((s) => {
+      const input = $(s);
+      if (input.min !== start && document.activeElement !== input) input.min = start;
+    });
     const ore = $('#tfr-ore');
-    dal.min = laterDate(TFR_DAL, D.periodi[seriesId(q.id)][0].dal);
-    al.min = laterDate(dal.value, dal.min);
-    const oreMax = fullTimeHours(q, dal.value || dal.min);
-    if (resetOre || ore.value === ore.max) ore.value = oreMax;
-    ore.max = oreMax;
+    const oreMax = fullTimeHours(q, start);
+    if (resetOre) ore.value = oreMax;
+    if (ore.max !== String(oreMax)) ore.max = oreMax;
     $('#tfr-ore-note').textContent = q.id === '7a'
       ? 'Tempo pieno di 24 ore, incluse 2 ore di programmazione.'
       : `Tempo pieno di ${oreMax} ore.`;
-    $('#tfr-prev-field').hidden = !overlaps2025(dal.value, al.value);
+    updateTfrPrev();
+  }
+
+  function updateTfrPrev() {
+    const dal = $('#tfr-dal').value;
+    const al = $('#tfr-al').value;
+    $('#tfr-prev-field').hidden = !(completeDate(dal) && completeDate(al) && overlaps2025(dal, al));
   }
 
   function tfrFascia(periodo, anni) {
@@ -343,11 +521,23 @@
         if (!fascia) return null;
         const end = earlierDate(to, periodo.al || to);
         const days = serviceDays(start, end);
-        const { tfrTeorica, tfrValutabile } = calc(fascia, {
+        const c = calc(fascia, {
           date: start, ratio: ore / fullTimeHours(q, start),
           ggLav: days, ggMese: divisor, tfrAccessori: accessori,
         });
-        rows.push({ start, end, days, month, monthDays, fascia: fascia.d, tfrTeorica, tfrValutabile });
+        const quota = days / divisor;
+        const split = meseIntero && days < monthDays;
+        rows.push({
+          start, end, days, month, monthDays, meseIntero, fascia: fascia.d,
+          // Ogni importo è arrotondato al centesimo come appare in tabella.
+          teorica: cent(c.tfrTeorica),
+          // Nel totale della teorica il mese intero conta una volta: le parti di un mese diviso pesano per giorni.
+          teoricaTot: cent(split ? c.tfrTeorica * quota : c.tfrTeorica),
+          valutabile: cent(c.tfrValutabile),
+          tfs: cent(c.tfs * quota),
+          tfr: cent(c.tfr * quota),
+          ulteriore: accessori ? cent(c.tfrUlteriore * quota) : 0,
+        });
         if (end === to) break;
         start = isoDay(Date.parse(end) + DAY_MS);
       }
@@ -357,40 +547,95 @@
     return rows;
   }
 
-  function resetTfrResult(message) {
+  function tfrTotals(rows) {
+    const sum = (k) => rows.reduce((t, r) => t + r[k], 0);
+    const months = [...new Set(rows.map((r) => r.month))];
+    return {
+      teorica: sum('teoricaTot'), valutabile: sum('valutabile'), tfs: sum('tfs'), tfr: sum('tfr'), ulteriore: sum('ulteriore'),
+      days: sum('days'), months: months.length,
+      fullMonths: months.filter((m) => rows.find((r) => r.month === m).meseIntero).length,
+    };
+  }
+
+  function resetTfrResult(message, isError = false) {
     $('#tfr-facts').hidden = true;
+    $('#tfr-summary').hidden = true;
     $('#tfr-output').hidden = true;
+    $('#csv-tfr').disabled = true;
+    tfrCsv = null;
     const status = $('#tfr-status');
-    status.className = 'tfr-note';
+    status.className = isError ? 'msg msg--err tfr-note' : 'tfr-note';
     status.textContent = message;
+  }
+
+  // Controlla i dati del modulo. Restituisce l'errore da mostrare e il campo da correggere.
+  function tfrError({ q, dal, al, ore, oreMax, anni }) {
+    const start = tfrStart(q);
+    const dateMsg = (label, value) => {
+      if (!value) return `Completa la data «${label}»: giorno, mese e anno di quattro cifre.`;
+      if (!completeDate(value)) return `Controlla la data «${label}»: l’anno deve avere quattro cifre ed essere tra il 1990 e il 2099.`;
+      if (value < start) {
+        return start === TFR_DAL
+          ? `La data «${label}» è prima del ${fdate(TFR_DAL)}. Il TFR si calcola dal ${fdate(TFR_DAL)} in poi.`
+          : `La data «${label}» è prima del ${fdate(start)}. Per ${q.nome} i dati partono da quel giorno.`;
+      }
+      return '';
+    };
+    const errDal = dateMsg('Dal', dal);
+    if (errDal) return ['#tfr-dal', errDal];
+    const errAl = dateMsg('Al', al);
+    if (errAl) return ['#tfr-al', errAl];
+    if (al < dal) return ['#tfr-al', 'La data «Al» è prima della data «Dal». Inverti le date o correggile.'];
+    if (!Number.isInteger(ore) || ore < 1 || ore > oreMax) return ['#tfr-ore', `Ore settimanali non valide: scrivi un numero intero da 1 a ${oreMax}.`];
+    if (!Number.isInteger(anni) || anni < 0 || anni > 60) return ['#tfr-anz', 'Anzianità stipendiale non valida: scrivi gli anni compiuti, un numero intero da 0 a 60.'];
+    return null;
   }
 
   function renderTfr(event) {
     event.preventDefault();
+    const q = qById($('#tfr-q').value);
     const dal = $('#tfr-dal').value;
     const al = $('#tfr-al').value;
-    const isoDate = /^\d{4}-\d{2}-\d{2}$/;
-    if (!isoDate.test(dal) || !isoDate.test(al)) {
-      resetTfrResult('Inserisci due date con un anno di quattro cifre.');
+    const ore = $('#tfr-ore').valueAsNumber;
+    const oreMax = fullTimeHours(q, tfrStart(q));
+    const anni = $('#tfr-anz').valueAsNumber;
+    ['#tfr-dal', '#tfr-al', '#tfr-ore', '#tfr-anz'].forEach((s) => $(s).removeAttribute('aria-invalid'));
+    const error = tfrError({ q, dal, al, ore, oreMax, anni });
+    if (error) {
+      $(error[0]).setAttribute('aria-invalid', 'true');
+      resetTfrResult(error[1], true);
       return;
     }
-    const q = qById($('#tfr-q').value);
-    const ore = $('#tfr-ore').valueAsNumber;
-    const anni = $('#tfr-anz').valueAsNumber;
     const accessori = $('#tfr-accessori').checked;
     const in2025 = overlaps2025(dal, al);
     const usePrev = in2025 && $('#tfr-prev').checked;
     const rows = tfrRows({ q, dal, al, ore, anni, accessori, usePrev });
     if (!rows) {
-      resetTfrResult('Per questa qualifica e fascia mancano dati in una parte del periodo indicato.');
+      resetTfrResult('Per questa qualifica e fascia mancano dati in una parte del periodo indicato.', true);
       return;
     }
+    const tot = tfrTotals(rows);
+    const showUlt = accessori && tot.ulteriore > 0;
+    const money = (c) => nf.format(fromCent(c));
 
-    const facts = [['Qualifica', q.nome], ['Ore settimanali', `${ore} su ${fullTimeHours(q, dal)}`]];
+    const facts = [['Qualifica', q.nome], ['Periodo', `${fdate(dal)} – ${fdate(al)}`], ['Ore settimanali', `${ore} su ${oreMax}`], ['Anzianità', `${anni} ${anni === 1 ? 'anno' : 'anni'}`]];
     if (in2025) facts.push(['Tabella 2025', usePrev ? 'Prima del rinnovo' : 'CCNL 2025–27']);
     $('#tfr-facts').innerHTML = facts.map(([key, value]) => `<div><dt>${key}</dt><dd>${esc(value)}</dd></div>`).join('');
     $('#tfr-facts').hidden = false;
 
+    const mesi = `${tot.months} ${tot.months === 1 ? 'mese' : 'mesi'}${tot.fullMonths !== tot.months ? `, ${tot.fullMonths} interi` : ''}`;
+    const cards = [
+      ['Imponibile TFR (80%)', money(tot.tfr), true],
+      ...(showUlt ? [['Ulteriore imponibile TFR (100%)', money(tot.ulteriore), true]] : []),
+      ['Imponibile TFS', money(tot.tfs)],
+      ['Retribuzione TFR valutabile', money(tot.valutabile)],
+      ['Retribuzione TFR teorica', money(tot.teorica)],
+    ].map(([k, v, key]) => `<div${key ? ' class="key"' : ''}><dt>${k}</dt><dd>${v} €</dd></div>`);
+    cards.push(`<div><dt>Servizio</dt><dd>${tot.days} giorni<small>${esc(mesi)}</small></dd></div>`);
+    $('#tfr-summary').innerHTML = `<h3>Totali del periodo</h3><dl>${cards.join('')}</dl>`;
+    $('#tfr-summary').hidden = false;
+
+    $('#tfr-table').classList.toggle('no-ult', !showUlt);
     let hasShortMonth = false;
     $('#tfr-table tbody').innerHTML = rows.map((r, i) => {
       const firstMonth = r.month === rows[0].month;
@@ -400,13 +645,37 @@
       const label = i === 0 ? '<small class="tfr-period-label">Primo mese</small>' : '';
       return `<tr${firstMonth ? ' class="tfr-first"' : ''}>
         <th scope="row">${label}<span>${fdate(r.start)}</span><span class="tfr-period-end"> – ${fdate(r.end)}</span></th>
-        <td class="tot">${nf.format(r.tfrTeorica)}</td>
-        <td class="tot">${nf.format(r.tfrValutabile)}</td>
         <td>${r.days}${shortMonth ? ' *' : ''}</td>
-        <td>${esc(r.fascia)}</td>
+        <td>${money(r.teorica)}</td>
+        <td>${money(r.valutabile)}</td>
+        <td class="key">${money(r.tfs)}</td>
+        <td class="key">${money(r.tfr)}</td>
+        <td class="tfr-ult">${money(r.ulteriore)}</td>
+        <td>${esc(fasciaLabel(r.fascia))}</td>
       </tr>`;
     }).join('');
+    $('#tfr-table tfoot').innerHTML = `<tr>
+        <th scope="row">Totale<small>${esc(mesi)}</small></th>
+        <td>${tot.days}</td>
+        <td>${money(tot.teorica)}</td>
+        <td>${money(tot.valutabile)}</td>
+        <td class="key">${money(tot.tfs)}</td>
+        <td class="key">${money(tot.tfr)}</td>
+        <td class="tfr-ult">${money(tot.ulteriore)}</td>
+        <td></td>
+      </tr>`;
     $('#tfr-output').hidden = false;
+
+    const head = ['Dal', 'Al', 'Giorni di servizio', 'Fascia', 'Retribuzione TFR teorica', 'Retribuzione TFR valutabile', 'Imponibile TFS', 'Imponibile TFR (80%)', ...(showUlt ? ['Ulteriore imponibile TFR (100%)'] : [])];
+    const csvRow = (r) => [r.teorica, r.valutabile, r.tfs, r.tfr, ...(showUlt ? [r.ulteriore] : [])].map((c) => csvNum(fromCent(c)));
+    tfrCsv = {
+      name: `stanizzi_tfr_${q.id}_${dal}_${al}.csv`,
+      rows: [head,
+        ...rows.map((r) => [fdate(r.start), fdate(r.end), r.days, fasciaLabel(r.fascia), ...csvRow(r)]),
+        ['Totale', mesi, tot.days, '', ...csvRow(tot)]],
+    };
+    $('#csv-tfr').disabled = false;
+
     const status = $('#tfr-status');
     status.className = hasShortMonth ? 'msg msg--warn tfr-note' : 'tfr-note';
     status.textContent = hasShortMonth
@@ -468,8 +737,8 @@
       const s = p.fasce.map((f) => f.d).join('|');
       if (s !== sig) {
         sig = s;
-        h += `<tr class="era${first ? ' first' : ''}"><th>Periodo</th>${p.fasce.map((f) => `<th class="fx">${esc(f.d)}</th>`).join('')}</tr>`;
-        csv.push(['Periodo', 'Dal', 'Al', 'Tipo', ...p.fasce.map((f) => f.d)]);
+        h += `<tr class="era${first ? ' first' : ''}"><th>Periodo</th>${p.fasce.map((f) => `<th class="fx">${esc(fasciaLabel(f.d))}</th>`).join('')}</tr>`;
+        csv.push(['Periodo', 'Dal', 'Al', 'Tipo', ...p.fasce.map((f) => fasciaLabel(f.d))]);
         first = false;
       }
       const next = rows[idx + 1] && rows[idx + 1].p.fasce.map((f) => f.d).join('|') === s ? rows[idx + 1].p : null;
@@ -489,7 +758,7 @@
           const dv = v - pv;
           if (pv && Math.abs(dv) >= 0.005) dl = `<span class="delta ${dv > 0 ? 'up' : 'down'}">${dv > 0 ? '+' : '−'}${nf.format(Math.abs(dv))}</span>`;
         }
-        h += `<td${cls ? ` class="${cls}" title="${esc(title)}"` : ''}><span class="v">${v ? nf.format(v) : '<span class="nil">—</span>'}</span>${dl}</td>`;
+        h += `<td${cls ? ` class="${cls}"${nota(title)}` : ''}><span class="v">${v ? nf.format(v) : '<span class="nil">—</span>'}</span>${dl}</td>`;
         crow.push(csvNum(v));
       });
       h += '</tr>';
@@ -498,6 +767,7 @@
     h += '</tbody>';
     $('#u-table').innerHTML = h;
     S.ucsv = { name: `stanizzi_tabella_${q}_${voce}.csv`, rows: csv };
+    writeHash();
   }
 
   // ---------- fonti ----------
@@ -538,7 +808,7 @@
       <h2>Come sono calcolati i valori</h2>
       <ul>
         <li><strong>Voci fisse e continuative.</strong> Somma del tabellare, dell’IIS, delle posizioni economiche, dell’IVC e delle voci storiche fisse.</li>
-        <li><strong>13ª teorica.</strong> Somma delle voci annue tredicesimabili divisa per 12, come nella scheda di calcolo Stanizzi. Se l’archivio riporta un importo diverso, lo trovi passando sulla cella.</li>
+        <li><strong>13ª teorica.</strong> Somma delle voci annue tredicesimabili divisa per 12, come nella scheda di calcolo Stanizzi. Se l’archivio riporta un importo diverso, lo vedi toccando o selezionando la cella.</li>
         <li><strong>Voce unica PassWeb.</strong> Voci fisse, maggiorazione del 18% sulle voci previste e tredicesima teorica, su base annua.</li>
         <li><strong>Imponibili mensili TFS e TFR.</strong> Per un mese ordinario, l’80% delle voci mensili comuni. Dal 1° gennaio 2006 il CIA o la RPD, se spettanti, concorrono al 100% nel campo «Ulteriore imponibile TFR». I valori TFR sono consultabili dal 30 maggio 2000. Il regime applicabile dipende dal rapporto di lavoro.</li>
         <li><strong>Retribuzione TFR teorica e valutabile.</strong> La teorica è la base mensile da tabella rapportata all’orario. La valutabile stima le voci utili, compreso il CIA o la RPD dal 2006 se spettanti, in proporzione ai giorni retribuiti indicati. In ListaPosPA si usa quanto effettivamente corrisposto, con la tredicesima valorizzata nel mese di pagamento.</li>
@@ -562,18 +832,70 @@
       </ul>`;
   }
 
+  // ---------- popover note ----------
+  function setupNote() {
+    const pop = document.createElement('div');
+    pop.id = 'nota-pop'; pop.className = 'nota-pop'; pop.hidden = true;
+    pop.setAttribute('role', 'note');
+    document.body.appendChild(pop);
+    let cell = null;
+    const place = () => {
+      if (!cell) return;
+      if (!cell.isConnected) { close(); return; }
+      const r = cell.getBoundingClientRect();
+      const w = pop.offsetWidth, h = pop.offsetHeight, gap = 6;
+      const left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8));
+      const below = r.bottom + gap + h <= window.innerHeight || r.top - gap - h < 0;
+      pop.style.left = left + 'px';
+      pop.style.top = (below ? r.bottom + gap : r.top - gap - h) + 'px';
+    };
+    const open = (c) => {
+      cell = c;
+      pop.textContent = c.dataset.nota;
+      pop.hidden = false;
+      place();
+    };
+    function close(refocus) {
+      if (!cell) return;
+      const c = cell;
+      cell = null;
+      pop.hidden = true;
+      if (refocus && c.isConnected) c.focus();
+    }
+    document.addEventListener('click', (e) => {
+      const c = e.target.closest('[data-nota]');
+      if (c) { if (c === cell) close(); else open(c); return; }
+      if (!pop.contains(e.target)) close();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && cell) { close(true); return; }
+      const c = e.target.closest && e.target.closest('[data-nota]');
+      if (c && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        if (c === cell) close(); else open(c);
+      }
+    });
+    document.addEventListener('focusin', (e) => { if (cell && e.target !== cell && !pop.contains(e.target)) close(); });
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+  }
+
   // ---------- init ----------
   function init() {
     readHash();
+    setupNote();
     const opts = D.qualifiche.map((q) => `<option value="${q.id}">${esc(q.nome)}</option>`).join('');
     $('#q').innerHTML = opts; $('#u-q').innerHTML = opts;
     $('#tfr-q').innerHTML = opts; $('#tfr-q').value = S.q;
     setTfrLimits(true);
     $('#tfr-params').addEventListener('submit', renderTfr);
     $('#tfr-params').addEventListener('input', (e) => {
-      setTfrLimits(e.target.id === 'tfr-q');
+      if (e.target.id === 'tfr-q') setTfrLimits(true);
+      else updateTfrPrev();
+      e.target.removeAttribute('aria-invalid');
       resetTfrResult('Seleziona Calcola per aggiornare gli importi.');
     });
+    $('#csv-tfr').addEventListener('click', () => tfrCsv && download(tfrCsv.name, tfrCsv.rows));
     $('#q').value = S.q; $('#u-q').value = S.q;
     $('#d').value = S.d;
     const setOre = (reset = true) => {
@@ -589,8 +911,9 @@
     setOre();
 
     let years = '';
-    for (let y = 2027; y >= 1990; y--) years += `<option value="${y}"${y === 2016 ? ' selected' : ''}>${y}</option>`;
+    for (let y = LAST_YEAR; y >= FIRST_YEAR; y--) years += `<option value="${y}"${y === U_FROM_DEFAULT ? ' selected' : ''}>${y}</option>`;
     $('#u-from').innerHTML = years;
+    applyHash();
 
     $('#q').addEventListener('change', () => { S.q = $('#q').value; S.hit = null; setOre(); $('#rev-out').innerHTML = ''; renderCalcolo(); });
     $('#d').addEventListener('change', () => { if ($('#d').value) { S.d = $('#d').value; S.hit = null; setOre(false); $('#rev-out').innerHTML = ''; renderCalcolo(); } });
@@ -617,8 +940,10 @@
       const t = $('#tab-' + k);
       t.addEventListener('click', () => { if (k === 'tabella') $('#u-q').value = S.q; setView(k); });
       t.addEventListener('keydown', (e) => {
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-        const n = VIEWS[(i + (e.key === 'ArrowRight' ? 1 : VIEWS.length - 1)) % VIEWS.length];
+        const step = { ArrowRight: i + 1, ArrowLeft: i + VIEWS.length - 1, Home: 0, End: VIEWS.length - 1 }[e.key];
+        if (step === undefined) return;
+        e.preventDefault();
+        const n = VIEWS[step % VIEWS.length];
         $('#tab-' + n).focus(); setView(n);
       });
     });
@@ -626,7 +951,35 @@
     window.addEventListener('hashchange', () => {
       readHash();
       $('#q').value = S.q; $('#u-q').value = S.q; $('#d').value = S.d; S.hit = null; setOre();
+      applyHash();
       renderCalcolo(); setView(S.view);
+    });
+
+    // vista essenziale / completa del calcolo
+    S.vista = store.get(VISTA_KEY) === 'completa' ? 'completa' : 'essenziale';
+    document.querySelectorAll('input[name="vista"]').forEach((r) => {
+      r.checked = r.value === S.vista;
+      r.addEventListener('change', () => { S.vista = r.value; store.set(VISTA_KEY, r.value); renderCalcolo(); });
+    });
+    // al passaggio da mobile a schermo largo la tabella torna visibile: ricalcola l'altezza dell'intestazione
+    const narrow = window.matchMedia('(max-width: 640px)');
+    const onNarrow = () => { if (S.view === 'calcolo') renderCalcolo(); };
+    if (narrow.addEventListener) narrow.addEventListener('change', onNarrow); else narrow.addListener(onNarrow);
+
+    $('#jump-res').addEventListener('click', () => {
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      $('#res-title').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      $('#res-title').focus({ preventScroll: true });
+    });
+
+    // tema chiaro / scuro / automatico (applicato prima nel <head> per evitare il lampo)
+    const tema = store.get(TEMA_KEY);
+    document.querySelectorAll('input[name="tema"]').forEach((r) => {
+      r.checked = r.value === (tema === 'light' || tema === 'dark' ? tema : 'auto');
+      r.addEventListener('change', () => {
+        if (r.value === 'auto') { delete document.documentElement.dataset.theme; store.set(TEMA_KEY, null); }
+        else { document.documentElement.dataset.theme = r.value; store.set(TEMA_KEY, r.value); }
+      });
     });
 
     renderFonti();
