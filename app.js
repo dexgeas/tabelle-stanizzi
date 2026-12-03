@@ -129,15 +129,18 @@
     const hImp = Math.round(base13 / 12 * 100) / 100 * ratio;
     const ciaRpd = v.i ?? v.l ?? 0;
     const mensileFisse = totalFissa / 12 * ratio;
-    const tfrTeorica = date >= TFR_DAL ? mensileFisse : 0;
+    const tfrBase = date >= TFR_DAL ? mensileFisse : 0;
     const tfrUlteriore = date >= TFR_ACCESSORI_DAL ? ciaRpd / 12 * ratio : 0;
+    // Teorica tabellare TFR su base mensile: 1/12 delle voci fisse annue (senza 13ª, senza abbattimento all'80%)
+    // più RPD o CIA dal 2006, se spettanti; rapportata all'orario, non ridotta per giorni o assenze.
+    const tfrTeorica = tfrBase + (tfrAccessori ? tfrUlteriore : 0);
     const ggRatio = ggLav ? ggLav / ggMese : 1;
     return {
       totalFissa, totalMag18, hImp, ciaRpd, tfrTeorica, tfrUlteriore,
-      tfrValutabile: (tfrTeorica + (tfrAccessori ? tfrUlteriore : 0)) * ggRatio,
+      tfrValutabile: tfrTeorica * ggRatio,
       tfs: mensileFisse * 0.8,
-      tfr: tfrTeorica * 0.8,
-      tfrComplessivo: tfrTeorica * 0.8 + tfrUlteriore, // 80% delle voci fisse + CIA o RPD al 100%
+      tfr: tfrBase * 0.8,
+      tfrComplessivo: tfrBase * 0.8 + tfrUlteriore, // 80% delle voci fisse + CIA o RPD al 100%
       passWeb: totalFissa * ratio + totalMag18 * 0.18 * ratio + hImp,
     };
   }
@@ -829,7 +832,7 @@
         <li><strong>13ª teorica.</strong> Somma delle voci annue tredicesimabili divisa per 12, come nella scheda di calcolo Stanizzi. Se l’archivio riporta un importo diverso, lo vedi toccando o selezionando la cella.</li>
         <li><strong>Voce unica PassWeb.</strong> Voci fisse, maggiorazione del 18% sulle voci previste e tredicesima teorica, su base annua.</li>
         <li><strong>Imponibili mensili TFS e TFR.</strong> Per un mese ordinario, l’80% delle voci mensili comuni. Dal 1° gennaio 2006 il CIA o la RPD, se spettanti, concorrono al 100% nel campo «Ulteriore imponibile TFR». L’imponibile TFR complessivo somma le due parti; nella denuncia restano in campi separati. I valori TFR sono consultabili dal 30 maggio 2000. Il regime applicabile dipende dal rapporto di lavoro.</li>
-        <li><strong>Retribuzione TFR teorica e valutabile.</strong> La teorica è la base mensile da tabella rapportata all’orario. La valutabile stima le voci utili, compreso il CIA o la RPD dal 2006 se spettanti, in proporzione ai giorni retribuiti indicati. In ListaPosPA si usa quanto effettivamente corrisposto, con la tredicesima valorizzata nel mese di pagamento.</li>
+        <li><strong>Retribuzione TFR teorica e valutabile.</strong> La teorica è la retribuzione tabellare su base mensile: un dodicesimo di tabellare, IIS, posizione economica e IVC, più il CIA o la RPD dal 2006 se spettanti, rapportata all’orario, senza tredicesima, senza abbattimento all’80% e senza riduzioni per giorni o assenze. Va indicata su base mensile anche quando la denuncia copre più mesi. La valutabile stima le voci utili, compreso il CIA o la RPD dal 2006 se spettanti, in proporzione ai giorni retribuiti indicati. In ListaPosPA si usa quanto effettivamente corrisposto, con la tredicesima valorizzata nel mese di pagamento.</li>
         <li><strong>TFR per periodo.</strong> Il calcolo usa le date di servizio, estremi inclusi, e la fascia corrispondente all’anzianità stipendiale. Le frazioni di mese si stimano in trentesimi. Per un mese intero si usa l’intero importo mensile, ripartito per giorni di calendario se cambia il tabellare all’interno del mese. Se cambiano ore o anzianità stipendiale, calcola separatamente ciascun intervallo.</li>
         <li><strong>Part-time.</strong> Gli importi sono riproporzionati alle ore settimanali del contratto. Il tempo pieno è di 24 ore nella primaria (22 di insegnamento e 2 di programmazione), 25 nell’infanzia (27 fino al 31 agosto 1990), 18 nella secondaria e 36 per il personale ATA.</li>
       </ul>
