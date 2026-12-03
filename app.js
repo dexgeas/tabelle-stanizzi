@@ -504,6 +504,16 @@
     });
   }
 
+  // Giorni in trentesimi (mese di 30 giorni): fino a fine mese si conta fino al 30, anche a febbraio o nei mesi di 31.
+  // Es. 15–31 gennaio = 16, 15–28 febbraio = 16, 1–10 marzo = 10.
+  function giorni30(start, end) {
+    const [y, m, d] = end.split('-').map(Number);
+    const fineMese = d === new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const s = Math.min(Number(start.slice(8)), 30);
+    const e = fineMese ? 30 : Math.min(d, 30);
+    return Math.max(0, e - s + 1);
+  }
+
   function tfrRows({ q, dal, al, ore, anni, accessori, usePrev }) {
     const rows = [];
     for (let month = monthStart(dal); month <= al;) {
@@ -512,29 +522,31 @@
       const from = laterDate(dal, month);
       const to = earlierDate(al, last);
       const meseIntero = from === month && to === last;
-      const monthDays = serviceDays(from, to);
-      // Frazioni in trentesimi; per il mese intero l'importo mensile spetta per intero.
+      const calDays = serviceDays(from, to);
+      // Frazioni in trentesimi sul mese di 30 giorni; per il mese intero l'importo mensile spetta per intero.
       // Se cambia la tariffa in un mese intero, si ripartisce per giorni di calendario.
-      const divisor = meseIntero ? monthDays : 30;
+      const monthDays = meseIntero ? 30 : giorni30(from, to);
+      const divisor = meseIntero ? calDays : 30;
 
       for (let start = from; start <= to;) {
         const periodo = (usePrev && findPrev(q.id, start)) || findPeriod(q.id, start);
         const fascia = periodo && tfrFascia(periodo, anni);
         if (!fascia) return null;
         const end = earlierDate(to, periodo.al || to);
-        const days = serviceDays(start, end);
+        const calSeg = serviceDays(start, end);
+        const days = meseIntero ? calSeg : giorni30(start, end);
         const c = calc(fascia, {
           date: start, ratio: ore / fullTimeHours(q, start),
           ggLav: days, ggMese: divisor, tfrAccessori: accessori,
         });
         const quota = days / divisor;
-        const split = meseIntero && days < monthDays;
+        const split = meseIntero && calSeg < calDays;
         rows.push({
-          start, end, days, month, monthDays, meseIntero, fascia: fascia.d,
+          start, end, month, monthDays, meseIntero, fascia: fascia.d,
+          // Giorni in trentesimi: 30 per il mese intero (ripartiti per calendario se il mese è diviso).
+          days: split ? Math.round(30 * calSeg / calDays) : meseIntero ? 30 : days,
           // Ogni importo è arrotondato al centesimo come appare in tabella.
           teorica: cent(c.tfrTeorica),
-          // Nel totale della teorica il mese intero conta una volta: le parti di un mese diviso pesano per giorni.
-          teoricaTot: cent(split ? c.tfrTeorica * quota : c.tfrTeorica),
           valutabile: cent(c.tfrValutabile),
           tfs: cent(c.tfs * quota),
           tfr: cent(c.tfr * quota),
@@ -554,7 +566,7 @@
     const months = [...new Set(rows.map((r) => r.month))];
     return {
       complessivo: sum('tfr') + sum('ulteriore'),
-      teorica: sum('teoricaTot'), valutabile: sum('valutabile'), tfs: sum('tfs'), tfr: sum('tfr'), ulteriore: sum('ulteriore'),
+      teorica: null, valutabile: sum('valutabile'), tfs: sum('tfs'), tfr: sum('tfr'), ulteriore: sum('ulteriore'),
       days: sum('days'), months: months.length,
       fullMonths: months.filter((m) => rows.find((r) => r.month === m).meseIntero).length,
     };
@@ -633,9 +645,8 @@
         : [['Imponibile TFR (80%)', money(tot.tfr), true]]),
       ['Imponibile TFS', money(tot.tfs)],
       ['Retribuzione TFR valutabile', money(tot.valutabile)],
-      ['Retribuzione TFR teorica', money(tot.teorica)],
     ].map(([k, v, key]) => `<div${key ? ' class="key"' : ''}><dt>${k}</dt><dd>${v} €</dd></div>`);
-    cards.push(`<div><dt>Servizio</dt><dd>${tot.days} giorni<small>${esc(mesi)}</small></dd></div>`);
+    cards.push(`<div><dt>Servizio</dt><dd>${tot.days} giorni<small>in trentesimi, ${esc(mesi)}</small></dd></div>`);
     $('#tfr-summary').innerHTML = `<h3>Totali del periodo</h3><dl>${cards.join('')}</dl>`;
     $('#tfr-summary').hidden = false;
 
@@ -662,7 +673,7 @@
     $('#tfr-table tfoot').innerHTML = `<tr>
         <th scope="row">Totale<small>${esc(mesi)}</small></th>
         <td>${tot.days}</td>
-        <td>${money(tot.teorica)}</td>
+        <td><span class="nil" title="La teorica è un importo mensile: non si somma">—</span></td>
         <td>${money(tot.valutabile)}</td>
         <td class="key">${money(tot.tfs)}</td>
         <td class="key tfr-ult">${money(tot.complessivo)}</td>
@@ -672,8 +683,8 @@
       </tr>`;
     $('#tfr-output').hidden = false;
 
-    const head = ['Dal', 'Al', 'Giorni di servizio', 'Fascia', 'Retribuzione TFR teorica', 'Retribuzione TFR valutabile', 'Imponibile TFS', ...(showUlt ? ['Imponibile TFR complessivo'] : []), 'Imponibile TFR (80%)', ...(showUlt ? ['Ulteriore imponibile TFR (100%)'] : [])];
-    const csvRow = (r) => [r.teorica, r.valutabile, r.tfs, ...(showUlt ? [r.tfr + r.ulteriore] : []), r.tfr, ...(showUlt ? [r.ulteriore] : [])].map((c) => csvNum(fromCent(c)));
+    const head = ['Dal', 'Al', 'Giorni (su 30)', 'Fascia', 'Retribuzione TFR teorica', 'Retribuzione TFR valutabile', 'Imponibile TFS', ...(showUlt ? ['Imponibile TFR complessivo'] : []), 'Imponibile TFR (80%)', ...(showUlt ? ['Ulteriore imponibile TFR (100%)'] : [])];
+    const csvRow = (r) => [r.teorica ?? '', r.valutabile, r.tfs, ...(showUlt ? [r.tfr + r.ulteriore] : []), r.tfr, ...(showUlt ? [r.ulteriore] : [])].map((c) => csvNum(fromCent(c)));
     tfrCsv = {
       name: `stanizzi_tfr_${q.id}_${dal}_${al}.csv`,
       rows: [head,
