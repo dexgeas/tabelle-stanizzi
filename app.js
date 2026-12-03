@@ -798,6 +798,8 @@
       <h2>Correzioni ai dati</h2>
       <p>Gli importi storici dei profili disponibili sono stati confrontati con il foglio Stanizzi del 1° aprile 2026. I tabellari, la RPD e il CIA dal 2024 al 2027 sono stati verificati con le tabelle A2, A3 e A5 dei rispettivi CCNL. Le correzioni già recepite compaiono sottolineate in rosso.</p>
       <div class="table-scroll"><table class="grid grid--plain"><thead><tr><th>Qualifica</th><th>Fasce</th><th>Dal</th><th>Voce</th><th>Prima</th><th>Corretto</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <h3>Classi oltre i 40 anni nella secondaria di II grado (1990-1995)</h3>
+      <p>Nel foglio originale le ultime due classi del docente laureato di secondaria di II grado erano entrambe etichettate «40 e oltre». Gli importi seguono la stessa progressione biennale delle classi precedenti (circa 310 € annui di tabellare per classe), quindi sono state rinominate «40–41 anni» e «42 anni e oltre». Gli importi non sono stati modificati.</p>
       <h3>La tredicesima nel 2010</h3>
       <p>Per un docente di infanzia o primaria in prima fascia, da luglio 2010 il foglio Stanizzi calcola € 1.622,44 sommando tabellare, IIS e IVC e dividendo per 12. Nell’archivio di base la tredicesima è di € 1.610,36, pari a tabellare e IIS divisi per 12. La RPD di € 164,00 mensili porta la stima della valutabile TFR per un mese intero a € 1.786,44.</p>
 
