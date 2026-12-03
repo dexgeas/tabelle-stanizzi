@@ -170,13 +170,13 @@
       <div class="tfr-note tfr-legend">
         <p><strong>Teorica:</strong> importo di un mese intero all’orario indicato. <strong>Valutabile:</strong> voci ordinarie, con RPD o CIA se spettanti, in trentesimi per le frazioni di mese.</p>
         <p><strong>Imponibile TFS:</strong> 80% delle voci fisse mensili. <strong>Imponibile TFR complessivo:</strong> 80% della teorica più RPD o CIA al 100%, dal 2006, se spettanti. Nella denuncia le due parti vanno in campi separati: <strong>TFR 80%</strong> e <strong>ulteriore TFR</strong>. Nelle frazioni di mese anche gli imponibili sono in trentesimi.</p>
-        <p>I totali sommano le righe arrotondate al centesimo. Nella teorica ogni mese conta una volta, per intero. Per PassWeb verifica sul cedolino o in ListaPosPA assenze non retribuite, tredicesima e arretrati pagati.</p>
+        <p>I giorni sono in trentesimi: ogni mese vale 30, anche febbraio o un mese di 31 (15–28 febbraio = 16 giorni). La teorica è l’importo pieno del mese, come va nella DMA: per questo non ha un totale. Gli altri totali sommano le righe arrotondate al centesimo. Per PassWeb verifica sul cedolino o in ListaPosPA assenze non retribuite, tredicesima e arretrati pagati.</p>
       </div>
       <div id="tfr-output" class="table-scroll table-scroll--tall" hidden>
         <table class="grid grid--tfr" id="tfr-table" aria-label="Retribuzioni e imponibili TFR per mese di servizio">
           <thead><tr>
             <th scope="col">Periodo</th>
-            <th scope="col">Giorni<br>di servizio</th>
+            <th scope="col">Giorni<br>(su 30)</th>
             <th scope="col">Teorica<br>mensile (€)</th>
             <th scope="col">Valutabile<br>stimata (€)</th>
             <th scope="col">Imponibile<br>TFS (€)</th>
