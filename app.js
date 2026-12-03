@@ -137,6 +137,7 @@
       tfrValutabile: (tfrTeorica + (tfrAccessori ? tfrUlteriore : 0)) * ggRatio,
       tfs: mensileFisse * 0.8,
       tfr: tfrTeorica * 0.8,
+      tfrComplessivo: tfrTeorica * 0.8 + tfrUlteriore, // 80% delle voci fisse + CIA o RPD al 100%
       passWeb: totalFissa * ratio + totalMag18 * 0.18 * ratio + hImp,
     };
   }
@@ -322,7 +323,7 @@
     h += `<th class="group g-tot c-x" colspan="2">Totali, € ${perPl}</th>`;
     h += '<th rowspan="2">Voce unica PassWeb<br><small>annua</small></th>';
     h += '<th class="group g-tfr c-x" colspan="2">Retribuzione TFR, € mensili</th>';
-    h += '<th class="group g-tfs" colspan="3">Imponibile, € mensili</th>';
+    h += '<th class="group g-tfs" colspan="4">Imponibile, € mensili</th>';
     h += '</tr><tr>';
     main.forEach((k) => {
       const m = D.voci[k];
@@ -332,9 +333,9 @@
     });
     h += '<th class="c-x">Fisse e cont.</th><th class="c-x">Maggiorabili</th>';
     h += `<th class="c-x">Teorica</th><th class="c-x">Valutabile<br><small>${P.ggLav ? `${P.ggLav}/${P.ggMese} gg` : 'mese intero'}</small></th>`;
-    h += '<th>TFS</th><th>TFR (80%)</th><th>Ulteriore TFR (100%)</th></tr></thead><tbody>';
+    h += '<th>TFS</th><th class="th-key">TFR complessivo<br><small>80% + CIA/RPD</small></th><th>TFR (80%)<br><small>per la denuncia</small></th><th>Ulteriore TFR (100%)<br><small>per la denuncia</small></th></tr></thead><tbody>';
 
-    const csv = [['Fascia', ...main.map((k) => D.voci[k].n), '13ª teorica', ciaLbl, 'Fisse e continuative', 'Maggiorabili 18%', 'PassWeb', 'TFR teorica', 'TFR valutabile', 'Imponibile TFS', 'Imponibile TFR (80%)', 'Ulteriore imponibile TFR (100%)']];
+    const csv = [['Fascia', ...main.map((k) => D.voci[k].n), '13ª teorica', ciaLbl, 'Fisse e continuative', 'Maggiorabili 18%', 'PassWeb', 'TFR teorica', 'TFR valutabile', 'Imponibile TFS', 'Imponibile TFR complessivo', 'Imponibile TFR (80%)', 'Ulteriore imponibile TFR (100%)']];
     let cards = '';
     S.calcs = [];
     p.fasce.forEach((f) => {
@@ -368,8 +369,8 @@
       h += `<td class="tot c-x">${eur(tf)}</td><td class="tot c-x">${eur(tm)}</td>`;
       h += `<td class="key">${eur(c.passWeb)}</td>`;
       h += `<td class="c-x">${eur(c.tfrTeorica)}</td><td class="c-x">${eur(c.tfrValutabile)}</td>`;
-      h += `<td class="key">${eur(c.tfs)}</td><td class="key">${eur(c.tfr)}</td><td>${eur(c.tfrUlteriore)}</td></tr>`;
-      row.push(csvNum(c.hImp), csvNum(cr), csvNum(tf), csvNum(tm), csvNum(c.passWeb), csvNum(c.tfrTeorica), csvNum(c.tfrValutabile), csvNum(c.tfs), csvNum(c.tfr), csvNum(c.tfrUlteriore));
+      h += `<td class="key">${eur(c.tfs)}</td><td class="key">${eur(c.tfrComplessivo)}</td><td>${eur(c.tfr)}</td><td>${eur(c.tfrUlteriore)}</td></tr>`;
+      row.push(csvNum(c.hImp), csvNum(cr), csvNum(tf), csvNum(tm), csvNum(c.passWeb), csvNum(c.tfrTeorica), csvNum(c.tfrValutabile), csvNum(c.tfs), csvNum(c.tfrComplessivo), csvNum(c.tfr), csvNum(c.tfrUlteriore));
       csv.push(row);
 
       const item = (label, val, cls = '', attr = '') => `<div class="${cls}"${attr}><dt>${label}</dt><dd><span class="v">${eur(val)}</span></dd></div>`;
@@ -377,8 +378,9 @@
         `<h3${anom ? ` class="anom"${nota(anom.nota)}` : ''}>${esc(fl)}${anom ? ' <small>da verificare</small>' : ''}</h3>` +
         '<dl class="fcard__main">' +
         item('Imponibile TFS <small>mensile</small>', c.tfs, 'key') +
-        item('Imponibile TFR <small>80%, mensile</small>', c.tfr, 'key') +
-        item('Ulteriore TFR <small>100%, mensile</small>', c.tfrUlteriore) +
+        item('Imponibile TFR complessivo <small>80% + CIA/RPD, mensile</small>', c.tfrComplessivo, 'key') +
+        item('Imponibile TFR <small>80%, per la denuncia</small>', c.tfr) +
+        item('Ulteriore TFR <small>100%, per la denuncia</small>', c.tfrUlteriore) +
         item('Voce unica PassWeb <small>annua</small>', c.passWeb, 'key') +
         item(`Fisse e continuative <small>${per}</small>`, tf, 'tot') +
         item('13ª teorica <small>annua</small>', c.hImp, '', hNota) +
@@ -551,6 +553,7 @@
     const sum = (k) => rows.reduce((t, r) => t + r[k], 0);
     const months = [...new Set(rows.map((r) => r.month))];
     return {
+      complessivo: sum('tfr') + sum('ulteriore'),
       teorica: sum('teoricaTot'), valutabile: sum('valutabile'), tfs: sum('tfs'), tfr: sum('tfr'), ulteriore: sum('ulteriore'),
       days: sum('days'), months: months.length,
       fullMonths: months.filter((m) => rows.find((r) => r.month === m).meseIntero).length,
@@ -625,8 +628,9 @@
 
     const mesi = `${tot.months} ${tot.months === 1 ? 'mese' : 'mesi'}${tot.fullMonths !== tot.months ? `, ${tot.fullMonths} interi` : ''}`;
     const cards = [
-      ['Imponibile TFR (80%)', money(tot.tfr), true],
-      ...(showUlt ? [['Ulteriore imponibile TFR (100%)', money(tot.ulteriore), true]] : []),
+      ...(showUlt
+        ? [['Imponibile TFR complessivo', money(tot.complessivo), true], ['Imponibile TFR (80%)', money(tot.tfr)], ['Ulteriore imponibile TFR (100%)', money(tot.ulteriore)]]
+        : [['Imponibile TFR (80%)', money(tot.tfr), true]]),
       ['Imponibile TFS', money(tot.tfs)],
       ['Retribuzione TFR valutabile', money(tot.valutabile)],
       ['Retribuzione TFR teorica', money(tot.teorica)],
@@ -649,7 +653,8 @@
         <td>${money(r.teorica)}</td>
         <td>${money(r.valutabile)}</td>
         <td class="key">${money(r.tfs)}</td>
-        <td class="key">${money(r.tfr)}</td>
+        <td class="key tfr-ult">${money(r.tfr + r.ulteriore)}</td>
+        <td class="tfr-80">${money(r.tfr)}</td>
         <td class="tfr-ult">${money(r.ulteriore)}</td>
         <td>${esc(fasciaLabel(r.fascia))}</td>
       </tr>`;
@@ -660,14 +665,15 @@
         <td>${money(tot.teorica)}</td>
         <td>${money(tot.valutabile)}</td>
         <td class="key">${money(tot.tfs)}</td>
-        <td class="key">${money(tot.tfr)}</td>
+        <td class="key tfr-ult">${money(tot.complessivo)}</td>
+        <td class="tfr-80">${money(tot.tfr)}</td>
         <td class="tfr-ult">${money(tot.ulteriore)}</td>
         <td></td>
       </tr>`;
     $('#tfr-output').hidden = false;
 
-    const head = ['Dal', 'Al', 'Giorni di servizio', 'Fascia', 'Retribuzione TFR teorica', 'Retribuzione TFR valutabile', 'Imponibile TFS', 'Imponibile TFR (80%)', ...(showUlt ? ['Ulteriore imponibile TFR (100%)'] : [])];
-    const csvRow = (r) => [r.teorica, r.valutabile, r.tfs, r.tfr, ...(showUlt ? [r.ulteriore] : [])].map((c) => csvNum(fromCent(c)));
+    const head = ['Dal', 'Al', 'Giorni di servizio', 'Fascia', 'Retribuzione TFR teorica', 'Retribuzione TFR valutabile', 'Imponibile TFS', ...(showUlt ? ['Imponibile TFR complessivo'] : []), 'Imponibile TFR (80%)', ...(showUlt ? ['Ulteriore imponibile TFR (100%)'] : [])];
+    const csvRow = (r) => [r.teorica, r.valutabile, r.tfs, ...(showUlt ? [r.tfr + r.ulteriore] : []), r.tfr, ...(showUlt ? [r.ulteriore] : [])].map((c) => csvNum(fromCent(c)));
     tfrCsv = {
       name: `stanizzi_tfr_${q.id}_${dal}_${al}.csv`,
       rows: [head,
@@ -684,7 +690,7 @@
   }
 
   // ---------- tabella unica ----------
-  const MONTHLY_ONLY = ['tfs', 'tfr', 'tfr-ulteriore'];
+  const MONTHLY_ONLY = ['tfs', 'tfr', 'tfr-tot', 'tfr-ulteriore'];
   const ANNUAL_ONLY = ['passweb'];
   function measure(voce, f, p) {
     const c = calc(f, { date: p.al || p.dal });
@@ -696,11 +702,12 @@
       case 'passweb': return c.passWeb;
       case 'tfs': return c.tfs;
       case 'tfr': return c.tfr;
+      case 'tfr-tot': return c.tfrComplessivo;
       case 'tfr-ulteriore': return c.tfrUlteriore;
     }
     return 0;
   }
-  const VOCE_FIX = { ciarpd: ['i'], stip: ['a', 'e'], a: ['a'], fisse: ['a'], passweb: ['a'], tfs: ['a'], tfr: ['a'], 'tfr-ulteriore': ['i'] };
+  const VOCE_FIX = { ciarpd: ['i'], stip: ['a', 'e'], a: ['a'], fisse: ['a'], passweb: ['a'], tfs: ['a'], tfr: ['a'], 'tfr-tot': ['a', 'i'], 'tfr-ulteriore': ['i'] };
 
   function renderUnified() {
     const q = $('#u-q').value;
@@ -812,7 +819,7 @@
         <li><strong>Voci fisse e continuative.</strong> Somma del tabellare, dell’IIS, delle posizioni economiche, dell’IVC e delle voci storiche fisse.</li>
         <li><strong>13ª teorica.</strong> Somma delle voci annue tredicesimabili divisa per 12, come nella scheda di calcolo Stanizzi. Se l’archivio riporta un importo diverso, lo vedi toccando o selezionando la cella.</li>
         <li><strong>Voce unica PassWeb.</strong> Voci fisse, maggiorazione del 18% sulle voci previste e tredicesima teorica, su base annua.</li>
-        <li><strong>Imponibili mensili TFS e TFR.</strong> Per un mese ordinario, l’80% delle voci mensili comuni. Dal 1° gennaio 2006 il CIA o la RPD, se spettanti, concorrono al 100% nel campo «Ulteriore imponibile TFR». I valori TFR sono consultabili dal 30 maggio 2000. Il regime applicabile dipende dal rapporto di lavoro.</li>
+        <li><strong>Imponibili mensili TFS e TFR.</strong> Per un mese ordinario, l’80% delle voci mensili comuni. Dal 1° gennaio 2006 il CIA o la RPD, se spettanti, concorrono al 100% nel campo «Ulteriore imponibile TFR». L’imponibile TFR complessivo somma le due parti; nella denuncia restano in campi separati. I valori TFR sono consultabili dal 30 maggio 2000. Il regime applicabile dipende dal rapporto di lavoro.</li>
         <li><strong>Retribuzione TFR teorica e valutabile.</strong> La teorica è la base mensile da tabella rapportata all’orario. La valutabile stima le voci utili, compreso il CIA o la RPD dal 2006 se spettanti, in proporzione ai giorni retribuiti indicati. In ListaPosPA si usa quanto effettivamente corrisposto, con la tredicesima valorizzata nel mese di pagamento.</li>
         <li><strong>TFR per periodo.</strong> Il calcolo usa le date di servizio, estremi inclusi, e la fascia corrispondente all’anzianità stipendiale. Le frazioni di mese si stimano in trentesimi. Per un mese intero si usa l’intero importo mensile, ripartito per giorni di calendario se cambia il tabellare all’interno del mese. Se cambiano ore o anzianità stipendiale, calcola separatamente ciascun intervallo.</li>
         <li><strong>Part-time.</strong> Gli importi sono riproporzionati alle ore settimanali del contratto. Il tempo pieno è di 24 ore nella primaria (22 di insegnamento e 2 di programmazione), 25 nell’infanzia (27 fino al 31 agosto 1990), 18 nella secondaria e 36 per il personale ATA.</li>
