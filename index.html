@@ -107,7 +107,7 @@
   </section>
 
   <section id="view-tfr" role="tabpanel" aria-labelledby="tab-tfr" class="view" hidden>
-    <form class="params" id="tfr-params" autocomplete="off">
+    <form class="params" id="tfr-params" autocomplete="off" novalidate>
       <h2>Periodo di servizio</h2>
       <label class="field">
         <span>Qualifica</span>
@@ -115,11 +115,11 @@
       </label>
       <label class="field">
         <span>Dal</span>
-        <input type="date" id="tfr-dal" required>
+        <input type="date" id="tfr-dal" required aria-describedby="tfr-status">
       </label>
       <label class="field">
         <span>Al</span>
-        <input type="date" id="tfr-al" required>
+        <input type="date" id="tfr-al" required aria-describedby="tfr-status">
       </label>
       <label class="field">
         <span>Ore settimanali</span>
@@ -128,7 +128,7 @@
       </label>
       <label class="field">
         <span>Anzianità stipendiale (anni compiuti)</span>
-        <input type="number" id="tfr-anz" min="0" step="1" value="0" inputmode="numeric" required>
+        <input type="number" id="tfr-anz" min="0" max="60" step="1" value="0" inputmode="numeric" required>
       </label>
       <label class="check">
         <input type="checkbox" id="tfr-accessori" checked>
@@ -147,19 +147,29 @@
           <h2>Retribuzioni TFR</h2>
           <dl class="facts" id="tfr-facts" hidden></dl>
         </div>
+        <button type="button" class="btn btn--ghost" id="csv-tfr" disabled>Scarica CSV</button>
       </div>
-      <p class="tfr-note">La teorica vale per un mese intero all’orario indicato. La valutabile stima le voci ordinarie in trentesimi per le frazioni di mese. Per PassWeb, verifica sul cedolino o in ListaPosPA le assenze non retribuite, la tredicesima e gli arretrati effettivamente pagati.</p>
-      <p id="tfr-status" class="tfr-note" role="status">Inserisci le date del periodo, estremi inclusi.</p>
+      <p id="tfr-status" class="tfr-note" role="status" aria-live="polite">Inserisci le date del periodo, estremi inclusi.</p>
+      <section id="tfr-summary" class="tfr-summary" aria-label="Totali del periodo" hidden></section>
+      <div class="tfr-note tfr-legend">
+        <p><strong>Teorica:</strong> importo di un mese intero all’orario indicato. <strong>Valutabile:</strong> voci ordinarie, con RPD o CIA se spettanti, in trentesimi per le frazioni di mese.</p>
+        <p><strong>Imponibile TFS:</strong> 80% delle voci fisse mensili. <strong>Imponibile TFR:</strong> 80% della teorica. <strong>Ulteriore TFR:</strong> RPD o CIA al 100%, dal 2006. Nelle frazioni di mese anche gli imponibili sono in trentesimi.</p>
+        <p>I totali sommano le righe arrotondate al centesimo. Nella teorica ogni mese conta una volta, per intero. Per PassWeb verifica sul cedolino o in ListaPosPA assenze non retribuite, tredicesima e arretrati pagati.</p>
+      </div>
       <div id="tfr-output" class="table-scroll table-scroll--tall" hidden>
-        <table class="grid grid--tfr" id="tfr-table" aria-label="Retribuzioni TFR per mese di servizio">
+        <table class="grid grid--tfr" id="tfr-table" aria-label="Retribuzioni e imponibili TFR per mese di servizio">
           <thead><tr>
             <th scope="col">Periodo</th>
+            <th scope="col">Giorni<br>di servizio</th>
             <th scope="col">Teorica<br>mensile (€)</th>
             <th scope="col">Valutabile<br>stimata (€)</th>
-            <th scope="col">Giorni<br>di servizio</th>
+            <th scope="col">Imponibile<br>TFS (€)</th>
+            <th scope="col">Imponibile<br>TFR 80% (€)</th>
+            <th scope="col" class="tfr-ult">Ulteriore<br>TFR 100% (€)</th>
             <th scope="col">Fascia</th>
           </tr></thead>
           <tbody></tbody>
+          <tfoot></tfoot>
         </table>
       </div>
     </div>

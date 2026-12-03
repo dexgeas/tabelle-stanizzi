@@ -300,21 +300,36 @@
   const laterDate = (a, b) => a > b ? a : b;
   const earlierDate = (a, b) => a < b ? a : b;
   const serviceDays = (dal, al) => (Date.parse(al) - Date.parse(dal)) / DAY_MS + 1;
+  const cent = (v) => Math.round(v * 100); // importi in centesimi interi, per sommare senza errori
+  const fromCent = (c) => c / 100;
+  // Data completa: anno di quattro cifre dal 1990, giorno esistente nel calendario.
+  const completeDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && s >= '1990-01-01' && s <= '2099-12-31' && isoDay(Date.parse(s)) === s;
+  const tfrStart = (q) => laterDate(TFR_DAL, D.periodi[seriesId(q.id)][0].dal);
+  let tfrCsv = null;
 
+  // Non tocca mai le date mentre si scrivono: cambiare min/max di un campo data
+  // durante la digitazione azzera la parte già scritta (succede in Chrome ed Edge).
   function setTfrLimits(resetOre = false) {
     const q = qById($('#tfr-q').value);
-    const dal = $('#tfr-dal');
-    const al = $('#tfr-al');
+    const start = tfrStart(q);
+    ['#tfr-dal', '#tfr-al'].forEach((s) => {
+      const input = $(s);
+      if (input.min !== start && document.activeElement !== input) input.min = start;
+    });
     const ore = $('#tfr-ore');
-    dal.min = laterDate(TFR_DAL, D.periodi[seriesId(q.id)][0].dal);
-    al.min = laterDate(dal.value, dal.min);
-    const oreMax = fullTimeHours(q, dal.value || dal.min);
-    if (resetOre || ore.value === ore.max) ore.value = oreMax;
-    ore.max = oreMax;
+    const oreMax = fullTimeHours(q, start);
+    if (resetOre) ore.value = oreMax;
+    if (ore.max !== String(oreMax)) ore.max = oreMax;
     $('#tfr-ore-note').textContent = q.id === '7a'
       ? 'Tempo pieno di 24 ore, incluse 2 ore di programmazione.'
       : `Tempo pieno di ${oreMax} ore.`;
-    $('#tfr-prev-field').hidden = !overlaps2025(dal.value, al.value);
+    updateTfrPrev();
+  }
+
+  function updateTfrPrev() {
+    const dal = $('#tfr-dal').value;
+    const al = $('#tfr-al').value;
+    $('#tfr-prev-field').hidden = !(completeDate(dal) && completeDate(al) && overlaps2025(dal, al));
   }
 
   function tfrFascia(periodo, anni) {
@@ -343,11 +358,23 @@
         if (!fascia) return null;
         const end = earlierDate(to, periodo.al || to);
         const days = serviceDays(start, end);
-        const { tfrTeorica, tfrValutabile } = calc(fascia, {
+        const c = calc(fascia, {
           date: start, ratio: ore / fullTimeHours(q, start),
           ggLav: days, ggMese: divisor, tfrAccessori: accessori,
         });
-        rows.push({ start, end, days, month, monthDays, fascia: fascia.d, tfrTeorica, tfrValutabile });
+        const quota = days / divisor;
+        const split = meseIntero && days < monthDays;
+        rows.push({
+          start, end, days, month, monthDays, meseIntero, fascia: fascia.d,
+          // Ogni importo è arrotondato al centesimo come appare in tabella.
+          teorica: cent(c.tfrTeorica),
+          // Nel totale della teorica il mese intero conta una volta: le parti di un mese diviso pesano per giorni.
+          teoricaTot: cent(split ? c.tfrTeorica * quota : c.tfrTeorica),
+          valutabile: cent(c.tfrValutabile),
+          tfs: cent(c.tfs * quota),
+          tfr: cent(c.tfr * quota),
+          ulteriore: accessori ? cent(c.tfrUlteriore * quota) : 0,
+        });
         if (end === to) break;
         start = isoDay(Date.parse(end) + DAY_MS);
       }
@@ -357,40 +384,95 @@
     return rows;
   }
 
-  function resetTfrResult(message) {
+  function tfrTotals(rows) {
+    const sum = (k) => rows.reduce((t, r) => t + r[k], 0);
+    const months = [...new Set(rows.map((r) => r.month))];
+    return {
+      teorica: sum('teoricaTot'), valutabile: sum('valutabile'), tfs: sum('tfs'), tfr: sum('tfr'), ulteriore: sum('ulteriore'),
+      days: sum('days'), months: months.length,
+      fullMonths: months.filter((m) => rows.find((r) => r.month === m).meseIntero).length,
+    };
+  }
+
+  function resetTfrResult(message, isError = false) {
     $('#tfr-facts').hidden = true;
+    $('#tfr-summary').hidden = true;
     $('#tfr-output').hidden = true;
+    $('#csv-tfr').disabled = true;
+    tfrCsv = null;
     const status = $('#tfr-status');
-    status.className = 'tfr-note';
+    status.className = isError ? 'msg msg--err tfr-note' : 'tfr-note';
     status.textContent = message;
+  }
+
+  // Controlla i dati del modulo. Restituisce l'errore da mostrare e il campo da correggere.
+  function tfrError({ q, dal, al, ore, oreMax, anni }) {
+    const start = tfrStart(q);
+    const dateMsg = (label, value) => {
+      if (!value) return `Completa la data «${label}»: giorno, mese e anno di quattro cifre.`;
+      if (!completeDate(value)) return `Controlla la data «${label}»: l’anno deve avere quattro cifre ed essere tra il 1990 e il 2099.`;
+      if (value < start) {
+        return start === TFR_DAL
+          ? `La data «${label}» è prima del ${fdate(TFR_DAL)}. Il TFR si calcola dal ${fdate(TFR_DAL)} in poi.`
+          : `La data «${label}» è prima del ${fdate(start)}. Per ${q.nome} i dati partono da quel giorno.`;
+      }
+      return '';
+    };
+    const errDal = dateMsg('Dal', dal);
+    if (errDal) return ['#tfr-dal', errDal];
+    const errAl = dateMsg('Al', al);
+    if (errAl) return ['#tfr-al', errAl];
+    if (al < dal) return ['#tfr-al', 'La data «Al» è prima della data «Dal». Inverti le date o correggile.'];
+    if (!Number.isInteger(ore) || ore < 1 || ore > oreMax) return ['#tfr-ore', `Ore settimanali non valide: scrivi un numero intero da 1 a ${oreMax}.`];
+    if (!Number.isInteger(anni) || anni < 0 || anni > 60) return ['#tfr-anz', 'Anzianità stipendiale non valida: scrivi gli anni compiuti, un numero intero da 0 a 60.'];
+    return null;
   }
 
   function renderTfr(event) {
     event.preventDefault();
+    const q = qById($('#tfr-q').value);
     const dal = $('#tfr-dal').value;
     const al = $('#tfr-al').value;
-    const isoDate = /^\d{4}-\d{2}-\d{2}$/;
-    if (!isoDate.test(dal) || !isoDate.test(al)) {
-      resetTfrResult('Inserisci due date con un anno di quattro cifre.');
+    const ore = $('#tfr-ore').valueAsNumber;
+    const oreMax = fullTimeHours(q, tfrStart(q));
+    const anni = $('#tfr-anz').valueAsNumber;
+    ['#tfr-dal', '#tfr-al', '#tfr-ore', '#tfr-anz'].forEach((s) => $(s).removeAttribute('aria-invalid'));
+    const error = tfrError({ q, dal, al, ore, oreMax, anni });
+    if (error) {
+      $(error[0]).setAttribute('aria-invalid', 'true');
+      resetTfrResult(error[1], true);
       return;
     }
-    const q = qById($('#tfr-q').value);
-    const ore = $('#tfr-ore').valueAsNumber;
-    const anni = $('#tfr-anz').valueAsNumber;
     const accessori = $('#tfr-accessori').checked;
     const in2025 = overlaps2025(dal, al);
     const usePrev = in2025 && $('#tfr-prev').checked;
     const rows = tfrRows({ q, dal, al, ore, anni, accessori, usePrev });
     if (!rows) {
-      resetTfrResult('Per questa qualifica e fascia mancano dati in una parte del periodo indicato.');
+      resetTfrResult('Per questa qualifica e fascia mancano dati in una parte del periodo indicato.', true);
       return;
     }
+    const tot = tfrTotals(rows);
+    const showUlt = accessori && tot.ulteriore > 0;
+    const money = (c) => nf.format(fromCent(c));
 
-    const facts = [['Qualifica', q.nome], ['Ore settimanali', `${ore} su ${fullTimeHours(q, dal)}`]];
+    const facts = [['Qualifica', q.nome], ['Periodo', `${fdate(dal)} – ${fdate(al)}`], ['Ore settimanali', `${ore} su ${oreMax}`], ['Anzianità', `${anni} ${anni === 1 ? 'anno' : 'anni'}`]];
     if (in2025) facts.push(['Tabella 2025', usePrev ? 'Prima del rinnovo' : 'CCNL 2025–27']);
     $('#tfr-facts').innerHTML = facts.map(([key, value]) => `<div><dt>${key}</dt><dd>${esc(value)}</dd></div>`).join('');
     $('#tfr-facts').hidden = false;
 
+    const mesi = `${tot.months} ${tot.months === 1 ? 'mese' : 'mesi'}${tot.fullMonths !== tot.months ? `, ${tot.fullMonths} interi` : ''}`;
+    const cards = [
+      ['Imponibile TFR (80%)', money(tot.tfr), true],
+      ...(showUlt ? [['Ulteriore imponibile TFR (100%)', money(tot.ulteriore), true]] : []),
+      ['Imponibile TFS', money(tot.tfs)],
+      ['Retribuzione TFR valutabile', money(tot.valutabile)],
+      ['Retribuzione TFR teorica', money(tot.teorica)],
+    ].map(([k, v, key]) => `<div${key ? ' class="key"' : ''}><dt>${k}</dt><dd>${v} €</dd></div>`);
+    cards.push(`<div><dt>Servizio</dt><dd>${tot.days} giorni<small>${esc(mesi)}</small></dd></div>`);
+    $('#tfr-summary').innerHTML = `<h3>Totali del periodo</h3><dl>${cards.join('')}</dl>`;
+    $('#tfr-summary').hidden = false;
+
+    $('#tfr-table').classList.toggle('no-ult', !showUlt);
     let hasShortMonth = false;
     $('#tfr-table tbody').innerHTML = rows.map((r, i) => {
       const firstMonth = r.month === rows[0].month;
@@ -400,13 +482,37 @@
       const label = i === 0 ? '<small class="tfr-period-label">Primo mese</small>' : '';
       return `<tr${firstMonth ? ' class="tfr-first"' : ''}>
         <th scope="row">${label}<span>${fdate(r.start)}</span><span class="tfr-period-end"> – ${fdate(r.end)}</span></th>
-        <td class="tot">${nf.format(r.tfrTeorica)}</td>
-        <td class="tot">${nf.format(r.tfrValutabile)}</td>
         <td>${r.days}${shortMonth ? ' *' : ''}</td>
+        <td>${money(r.teorica)}</td>
+        <td>${money(r.valutabile)}</td>
+        <td class="key">${money(r.tfs)}</td>
+        <td class="key">${money(r.tfr)}</td>
+        <td class="tfr-ult">${money(r.ulteriore)}</td>
         <td>${esc(r.fascia)}</td>
       </tr>`;
     }).join('');
+    $('#tfr-table tfoot').innerHTML = `<tr>
+        <th scope="row">Totale<small>${esc(mesi)}</small></th>
+        <td>${tot.days}</td>
+        <td>${money(tot.teorica)}</td>
+        <td>${money(tot.valutabile)}</td>
+        <td class="key">${money(tot.tfs)}</td>
+        <td class="key">${money(tot.tfr)}</td>
+        <td class="tfr-ult">${money(tot.ulteriore)}</td>
+        <td></td>
+      </tr>`;
     $('#tfr-output').hidden = false;
+
+    const head = ['Dal', 'Al', 'Giorni di servizio', 'Fascia', 'Retribuzione TFR teorica', 'Retribuzione TFR valutabile', 'Imponibile TFS', 'Imponibile TFR (80%)', ...(showUlt ? ['Ulteriore imponibile TFR (100%)'] : [])];
+    const csvRow = (r) => [r.teorica, r.valutabile, r.tfs, r.tfr, ...(showUlt ? [r.ulteriore] : [])].map((c) => csvNum(fromCent(c)));
+    tfrCsv = {
+      name: `stanizzi_tfr_${q.id}_${dal}_${al}.csv`,
+      rows: [head,
+        ...rows.map((r) => [fdate(r.start), fdate(r.end), r.days, r.fascia, ...csvRow(r)]),
+        ['Totale', mesi, tot.days, '', ...csvRow(tot)]],
+    };
+    $('#csv-tfr').disabled = false;
+
     const status = $('#tfr-status');
     status.className = hasShortMonth ? 'msg msg--warn tfr-note' : 'tfr-note';
     status.textContent = hasShortMonth
@@ -571,9 +677,12 @@
     setTfrLimits(true);
     $('#tfr-params').addEventListener('submit', renderTfr);
     $('#tfr-params').addEventListener('input', (e) => {
-      setTfrLimits(e.target.id === 'tfr-q');
+      if (e.target.id === 'tfr-q') setTfrLimits(true);
+      else updateTfrPrev();
+      e.target.removeAttribute('aria-invalid');
       resetTfrResult('Seleziona Calcola per aggiornare gli importi.');
     });
+    $('#csv-tfr').addEventListener('click', () => tfrCsv && download(tfrCsv.name, tfrCsv.rows));
     $('#q').value = S.q; $('#u-q').value = S.q;
     $('#d').value = S.d;
     const setOre = (reset = true) => {
