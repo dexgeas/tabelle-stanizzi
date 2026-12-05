@@ -2,7 +2,7 @@
   'use strict';
   const D = window.STIPENDI;
   const $ = (s) => document.querySelector(s);
-  const VIEWS = ['calcolo', 'tfr', 'tabella', 'fonti'];
+  const VIEWS = ['calcolo', 'tfr', 'passweb', 'tabella', 'fonti'];
   const DAY_MS = 864e5;
   const TFR_DAL = '2000-05-30'; // prima decorrenza del regime TFR, per i rapporti a tempo determinato
   const TFR_ACCESSORI_DAL = '2006-01-01'; // CCNL Scuola 29/11/2007, artt. 82-83
@@ -217,11 +217,15 @@
       $('#tab-' + k).tabIndex = k === v ? 0 : -1; // roving tabindex: solo la scheda attiva entra nel Tab
       $('#view-' + k).hidden = k !== v;
     });
-    $('.timeline-wrap').hidden = v === 'fonti' || v === 'tfr';
+    $('.timeline-wrap').hidden = v === 'fonti' || v === 'tfr' || v === 'passweb';
     if (v === 'tabella') renderUnified();
     if (v === 'tfr' && !$('#tfr-dal').value && !$('#tfr-al').value && $('#tfr-q').value !== S.q) {
       $('#tfr-q').value = S.q;
       setTfrLimits(true);
+    }
+    if (v === 'passweb' && !$('#pw-dal').value && !$('#pw-al').value && $('#pw-q').value !== S.q) {
+      $('#pw-q').value = S.q;
+      setPwLimits(true);
     }
     writeHash();
   }
@@ -548,7 +552,7 @@
         const quota = days / divisor;
         const split = meseIntero && calSeg < calDays;
         rows.push({
-          start, end, month, monthDays, meseIntero, fascia: fascia.d,
+          start, end, month, monthDays, meseIntero, fascia: fascia.d, pdal: periodo.dal,
           // Giorni in trentesimi: 30 per il mese intero (ripartiti per calendario se il mese è diviso).
           days: split ? Math.round(30 * calSeg / calDays) : meseIntero ? 30 : days,
           // Ogni importo è arrotondato al centesimo come appare in tabella.
@@ -557,6 +561,9 @@
           tfs: cent(c.tfs * quota),
           tfr: cent(c.tfr * quota),
           ulteriore: accessori ? cent(c.tfrUlteriore * quota) : 0,
+          // Voce unica PassWeb del tratto (annua / 12, in trentesimi) e rateo mensile di 13ª.
+          pens: cent(c.passWeb / 12 * quota),
+          rateo13: cent(c.hImp / 12),
         });
         if (end === to) break;
         start = isoDay(Date.parse(end) + DAY_MS);
@@ -590,8 +597,7 @@
   }
 
   // Controlla i dati del modulo. Restituisce l'errore da mostrare e il campo da correggere.
-  function tfrError({ q, dal, al, ore, oreMax, anni }) {
-    const start = tfrStart(q);
+  function tfrError({ q, dal, al, ore, oreMax, anni, start = tfrStart(q) }) {
     const dateMsg = (label, value) => {
       if (!value) return `Completa la data «${label}»: giorno, mese e anno di quattro cifre.`;
       if (!completeDate(value)) return `Controlla la data «${label}»: l’anno deve avere quattro cifre ed essere tra il 1990 e il 2099.`;
@@ -704,6 +710,159 @@
     status.textContent = hasShortMonth
       ? '* Mese con meno di 15 giorni di servizio nell’intervallo. La frazione da sola non raggiunge la soglia per l’accantonamento TFR.'
       : '';
+  }
+
+
+  // ---------- Periodo PassWeb ----------
+  const REGIMI = { tfs: 'TFS', tfr: 'TFR', optante: 'Optante (TFS e TFR)' };
+  let pwCsv = null;
+  const copyVal = (c) => csvFormat.format(fromCent(c)); // 1234,56: senza punto delle migliaia, come si scrive in PassWeb
+
+  function setPwLimits(resetOre = false) {
+    const q = qById($('#pw-q').value);
+    const regime = $('#pw-regime').value;
+    const start = regime === 'tfs' ? D.periodi[seriesId(q.id)][0].dal : tfrStart(q);
+    ['#pw-dal', '#pw-al'].forEach((sel) => {
+      const input = $(sel);
+      if (input.min !== start && document.activeElement !== input) input.min = start;
+    });
+    const ore = $('#pw-ore');
+    const oreMax = fullTimeHours(q, start);
+    if (resetOre) ore.value = oreMax;
+    if (ore.max !== String(oreMax)) ore.max = oreMax;
+    $('#pw-ore-note').textContent = `Tempo pieno di ${oreMax} ore.`;
+    $('#pw-accessori-field').hidden = regime === 'tfs';
+    const dal = $('#pw-dal').value, al = $('#pw-al').value;
+    $('#pw-prev-field').hidden = !(completeDate(dal) && completeDate(al) && overlaps2025(dal, al));
+  }
+
+  function resetPw(message, isError = false) {
+    ['#pw-facts', '#pw-output', '#pw-miglio'].forEach((sel) => { $(sel).hidden = true; });
+    $('#csv-pw').disabled = true;
+    pwCsv = null;
+    const status = $('#pw-status');
+    status.className = isError ? 'msg msg--err tfr-note' : 'tfr-note';
+    status.textContent = message;
+  }
+
+  // Tratti da inserire in PassWeb: si spezza a ogni cambio di tabella e a fine anno.
+  function pwSegments(rows) {
+    const segs = [];
+    rows.forEach((r) => {
+      const key = `${r.pdal}|${r.start.slice(0, 4)}|${r.fascia}`;
+      let s = segs[segs.length - 1];
+      if (!s || s.key !== key) {
+        s = { key, start: r.start, fascia: r.fascia, teorica: r.teorica, days: 0, pens: 0, tfs: 0, tfr: 0, ulteriore: 0, valutabile: 0 };
+        segs.push(s);
+      }
+      s.end = r.end;
+      ['days', 'pens', 'tfs', 'tfr', 'ulteriore', 'valutabile'].forEach((k) => { s[k] += r[k]; });
+    });
+    return segs;
+  }
+
+  // Ultimo miglio TFR: casi della circolare INPS 185/2021 per il primo e l'ultimo mese.
+  function ultimoMiglio(rows, dal, al) {
+    const months = [...new Set(rows.map((r) => r.month))];
+    const info = (m) => {
+      const rs = rows.filter((r) => r.month === m);
+      return { month: m, intero: rs[0].meseIntero, giorni: rs[0].monthDays, rateo: rs[0].rateo13, valutabile: rs.reduce((t, r) => t + r.valutabile, 0) };
+    };
+    const first = info(months[0]);
+    const last = info(months[months.length - 1]);
+    const mm = (m) => `${m.slice(5, 7)}/${m.slice(0, 4)}`;
+    const money = (c) => `<strong>${nf.format(fromCent(c))} €</strong>${copyBtn(c, 'Copia importo')}`;
+    const modalita = (g) => g > 15
+      ? 'Rateo corrisposto: <strong>sì</strong>, in misura <strong>intera</strong>: la 13ª matura un dodicesimo per ogni mese o frazione superiore a 15 giorni.'
+      : 'Rateo corrisposto: probabilmente <strong>sì</strong>, in misura <strong>intera</strong>. Con esattamente 15 giorni le guide non concordano (alcune chiedono più di 15 giorni): se puoi, verifica sul cedolino.';
+    const items = [];
+    if (first.intero && last.intero) {
+      items.push('<p><strong>Inizio e fine a mese intero.</strong> L’Ultimo miglio TFR non chiede dati retributivi sulla 13ª.</p>');
+    }
+    if (!first.intero) {
+      items.push(first.giorni >= 15
+        ? `<p><strong>Primo mese incompleto (${mm(first.month)}, ${first.giorni} giorni su 30).</strong> Valore mensile del rateo di 13ª: ${money(first.rateo)}. ${modalita(first.giorni)}</p>`
+        : `<p><strong>Primo mese incompleto (${mm(first.month)}, ${first.giorni} giorni su 30).</strong> Meno di 15 giorni: il mese non è utile per il TFR e non matura il rateo di 13ª.</p>`);
+    }
+    if (!last.intero && last.month !== first.month) {
+      if (last.giorni >= 15) {
+        items.push(`<p><strong>Ultimo mese incompleto (${mm(last.month)}, ${last.giorni} giorni su 30).</strong> Valore mensile del rateo di 13ª: ${money(last.rateo)}. ${modalita(last.giorni)}</p>`);
+      } else {
+        const year = last.month.slice(0, 4);
+        const prev = months.filter((m) => m.startsWith(year) && m < last.month).map(info).filter((x) => x.intero || x.giorni >= 15);
+        const somma = prev.reduce((t, x) => t + x.rateo, 0);
+        items.push(`<p><strong>Cessazione tra il 1° e il 14 (${mm(last.month)}, ${last.giorni} giorni su 30).</strong> Il mese di cessazione non è utile per il TFR. Nel campo «Tredicesima ed emolumenti valutabili arretrati per cassa» va la somma dei ratei di 13ª dei mesi precedenti dell’anno (${prev.length} ${prev.length === 1 ? 'mese' : 'mesi'}): ${money(somma)}, più gli eventuali arretrati pagati per cassa nel mese di cessazione, da aggiungere a mano. Non va inclusa la retribuzione del mese non utile.</p>`);
+      }
+    }
+    items.push(`<p><strong>Se il primo mese risulta a zero</strong> perché lo stipendio è stato pagato nel mese successivo, nel campo «Importo retribuzione valutabile del primo mese di servizio» va quanto spettava per ${mm(first.month)}: ${money(first.valutabile)}. Le decorrenze giuridica ed economica restano quelle del servizio, non quella del pagamento.</p>`);
+    return items.join('');
+  }
+
+  function copyBtn(c, label) {
+    return ` <button type="button" class="copy" data-copy="${copyVal(c)}" aria-label="${esc(label)}: ${copyVal(c)}" title="Copia ${copyVal(c)}">Copia</button>`;
+  }
+
+  function renderPw(event) {
+    event.preventDefault();
+    const q = qById($('#pw-q').value);
+    const regime = $('#pw-regime').value;
+    const dal = $('#pw-dal').value, al = $('#pw-al').value;
+    const ore = $('#pw-ore').valueAsNumber;
+    const anni = $('#pw-anz').valueAsNumber;
+    const start = regime === 'tfs' ? D.periodi[seriesId(q.id)][0].dal : tfrStart(q);
+    const oreMax = fullTimeHours(q, start);
+    ['#pw-dal', '#pw-al', '#pw-ore', '#pw-anz'].forEach((sel) => $(sel).removeAttribute('aria-invalid'));
+    // stessi controlli della scheda TFR; per il solo TFS il periodo può partire dal 1990
+    const error = tfrError({ q, dal, al, ore, oreMax, anni, start });
+    if (error) {
+      $(error[0].replace('#tfr-', '#pw-')).setAttribute('aria-invalid', 'true');
+      resetPw(error[1] + (regime !== 'tfs' && dal && dal < TFR_DAL ? ' Per i periodi precedenti scegli il regime TFS.' : ''), true);
+      return;
+    }
+    const accessori = regime !== 'tfs' && $('#pw-accessori').checked;
+    const in2025 = overlaps2025(dal, al);
+    const usePrev = in2025 && $('#pw-prev').checked;
+    const rows = tfrRows({ q, dal, al, ore, anni, accessori, usePrev });
+    if (!rows) { resetPw('Per questa qualifica e fascia mancano dati in una parte del periodo indicato.', true); return; }
+    const segs = pwSegments(rows);
+    const tfr = regime !== 'tfs';
+    const cols = [
+      ['pens', 'Voce unica PassWeb (retribuzione)'],
+      ['tfs', 'Imponibile TFS', regime !== 'tfr'],
+      ['tfr', 'Imponibile TFR (80%)', tfr],
+      ['ulteriore', 'Ulteriore imponibile TFR (100%)', tfr && accessori && segs.some((x) => x.ulteriore > 0)],
+      ['teorica', 'Retribuzione teorica tabellare TFR (mensile)', tfr],
+      ['valutabile', 'Retribuzione valutabile TFR', tfr],
+    ].filter((c) => c[2] !== false);
+    // Optante: nell'imponibile TFS e TFR va lo stesso valore (circ. INPS 185/2021).
+    const val = (s, k) => (regime === 'optante' && k === 'tfs' ? s.tfr : s[k]);
+
+    const facts = [['Qualifica', q.nome], ['Regime', REGIMI[regime]], ['Periodo', `${fdate(dal)} – ${fdate(al)}`], ['Ore settimanali', `${ore} su ${oreMax}`], ['Anzianità', `${anni} ${anni === 1 ? 'anno' : 'anni'}`]];
+    if (in2025) facts.push(['Tabella 2025', usePrev ? 'Prima del rinnovo' : 'CCNL 2025–27']);
+    $('#pw-facts').innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+    $('#pw-facts').hidden = false;
+
+    $('#pw-table thead').innerHTML = `<tr><th scope="col">Tratto</th><th scope="col">Giorni<br>(su 30)</th>${cols.map(([, l]) => `<th scope="col">${l} (€)</th>`).join('')}<th scope="col">Fascia</th></tr>`;
+    $('#pw-table tbody').innerHTML = segs.map((s) => `<tr>
+        <th scope="row"><span>${fdate(s.start)}</span><span class="tfr-period-end"> – ${fdate(s.end)}</span></th>
+        <td>${s.days}</td>
+        ${cols.map(([k, l]) => `<td class="pw-cell">${nf.format(fromCent(val(s, k)))}${copyBtn(val(s, k), `${l}, ${fdate(s.start)}–${fdate(s.end)}`)}</td>`).join('')}
+        <td>${esc(fasciaLabel(s.fascia))}</td>
+      </tr>`).join('');
+    $('#pw-output').hidden = false;
+
+    if (tfr) { $('#pw-miglio-body').innerHTML = ultimoMiglio(rows, dal, al); $('#pw-miglio').hidden = false; }
+    else $('#pw-miglio').hidden = true;
+
+    pwCsv = {
+      name: `stanizzi_passweb_${q.id}_${regime}_${dal}_${al}.csv`,
+      rows: [['Dal', 'Al', 'Giorni (su 30)', 'Fascia', ...cols.map(([, l]) => l)],
+        ...segs.map((s) => [fdate(s.start), fdate(s.end), s.days, fasciaLabel(s.fascia), ...cols.map(([k]) => csvNum(fromCent(val(s, k))))])],
+    };
+    $('#csv-pw').disabled = false;
+    const status = $('#pw-status');
+    status.className = 'tfr-note';
+    status.textContent = segs.length > 1 ? `${segs.length} tratti: il periodo cambia tabella o anno. Inserisci un tratto per riga.` : '';
   }
 
   // ---------- tabella unica ----------
@@ -838,6 +997,8 @@
       <ul>
         <li><strong>Voci fisse e continuative.</strong> Somma del tabellare, dell’IIS, delle posizioni economiche, dell’IVC e delle voci storiche fisse.</li>
         <li><strong>13ª teorica.</strong> Somma delle voci annue tredicesimabili divisa per 12, come nella scheda di calcolo Stanizzi. Se l’archivio riporta un importo diverso, lo vedi toccando o selezionando la cella.</li>
+        <li><strong>Periodo PassWeb.</strong> Il periodo è diviso in tratti a ogni cambio di tabella e a fine anno; ogni importo è il totale del tratto in trentesimi, tranne la retribuzione teorica, che è sempre su base mensile anche quando la denuncia copre più mesi. Per gli optanti l’imponibile TFS e l’imponibile TFR coincidono e CIA, RPD o indennità di direzione vanno nell’ulteriore imponibile TFR (circolare INPS 185/2021).</li>
+        <li><strong>Ultimo miglio TFR.</strong> Se il primo o l’ultimo mese è incompleto con almeno 15 giorni, si indica il valore mensile del rateo di 13ª; la 13ª matura un dodicesimo per ogni mese o frazione superiore a 15 giorni, quindi il rateo risulta intero (con esattamente 15 giorni le guide non concordano). Se la cessazione cade tra il 1° e il 14, il mese non è utile e si indica la somma dei ratei dei mesi precedenti dell’anno, più gli arretrati per cassa. Se il primo mese è stato pagato in ritardo, si indica la valutabile che spettava per quel mese.</li>
         <li><strong>Voce unica PassWeb.</strong> Voci fisse, maggiorazione del 18% sulle voci previste e tredicesima teorica, su base annua.</li>
         <li><strong>Imponibili mensili TFS e TFR.</strong> Per un mese ordinario, l’80% delle voci mensili comuni. Dal 1° gennaio 2006 il CIA, la RPD o, per il DSGA, l’indennità di direzione parte fissa, se spettanti, concorrono al 100% nel campo «Ulteriore imponibile TFR». L’imponibile TFR complessivo somma le due parti; nella denuncia restano in campi separati. I valori TFR sono consultabili dal 30 maggio 2000. Il regime applicabile dipende dal rapporto di lavoro.</li>
         <li><strong>Retribuzione TFR teorica e valutabile.</strong> La teorica è la retribuzione tabellare su base mensile: un dodicesimo di tabellare, IIS, posizione economica e IVC, più il CIA o la RPD dal 2006 se spettanti, rapportata all’orario, senza tredicesima, senza abbattimento all’80% e senza riduzioni per giorni o assenze. Va indicata su base mensile anche quando la denuncia copre più mesi. La valutabile stima le voci utili, compreso il CIA o la RPD dal 2006 se spettanti, in proporzione ai giorni retribuiti indicati. In ListaPosPA si usa quanto effettivamente corrisposto, con la tredicesima valorizzata nel mese di pagamento.</li>
@@ -925,6 +1086,25 @@
       resetTfrResult('Seleziona Calcola per aggiornare gli importi.');
     });
     $('#csv-tfr').addEventListener('click', () => tfrCsv && download(tfrCsv.name, tfrCsv.rows));
+    $('#pw-q').innerHTML = opts; $('#pw-q').value = S.q;
+    setPwLimits(true);
+    $('#pw-params').addEventListener('submit', renderPw);
+    $('#pw-params').addEventListener('input', (e) => {
+      setPwLimits(e.target.id === 'pw-q');
+      e.target.removeAttribute('aria-invalid');
+      resetPw('Seleziona Calcola per aggiornare i campi.');
+    });
+    $('#csv-pw').addEventListener('click', () => pwCsv && download(pwCsv.name, pwCsv.rows));
+    document.addEventListener('click', async (e) => {
+      const b = e.target.closest('button.copy');
+      if (!b) return;
+      try { await navigator.clipboard.writeText(b.dataset.copy); } catch {
+        const t = document.createElement('textarea'); t.value = b.dataset.copy; document.body.appendChild(t); t.select();
+        try { document.execCommand('copy'); } catch { /* niente */ } t.remove();
+      }
+      b.textContent = 'Copiato'; b.classList.add('ok');
+      setTimeout(() => { b.textContent = 'Copia'; b.classList.remove('ok'); }, 1500);
+    });
     $('#q').value = S.q; $('#u-q').value = S.q;
     $('#d').value = S.d;
     const setOre = (reset = true) => {

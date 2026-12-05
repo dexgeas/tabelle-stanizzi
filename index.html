@@ -26,6 +26,7 @@
     <nav class="views" role="tablist" aria-label="Sezioni">
       <button role="tab" id="tab-calcolo" aria-controls="view-calcolo" aria-selected="true">Calcolo per data</button>
       <button role="tab" id="tab-tfr" aria-controls="view-tfr" aria-selected="false">TFR per periodo</button>
+      <button role="tab" id="tab-passweb" aria-controls="view-passweb" aria-selected="false">Periodo PassWeb</button>
       <button role="tab" id="tab-tabella" aria-controls="view-tabella" aria-selected="false">Tabella unica</button>
       <button role="tab" id="tab-fonti" aria-controls="view-fonti" aria-selected="false">Fonti e correzioni</button>
     </nav>
@@ -189,6 +190,76 @@
           <tfoot></tfoot>
         </table>
       </div>
+    </div>
+  </section>
+
+  <section id="view-passweb" role="tabpanel" aria-labelledby="tab-passweb" class="view" hidden>
+    <form class="params" id="pw-params" autocomplete="off" novalidate>
+      <h2>Periodo da inserire</h2>
+      <label class="field">
+        <span>Qualifica</span>
+        <select id="pw-q"></select>
+      </label>
+      <label class="field">
+        <span>Regime</span>
+        <select id="pw-regime">
+          <option value="tfr">TFR</option>
+          <option value="tfs">TFS</option>
+          <option value="optante">Optante (TFS e TFR)</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Dal</span>
+        <input type="date" id="pw-dal" required aria-describedby="pw-status">
+      </label>
+      <label class="field">
+        <span>Al</span>
+        <input type="date" id="pw-al" required aria-describedby="pw-status">
+      </label>
+      <label class="field">
+        <span>Ore settimanali</span>
+        <input type="number" id="pw-ore" min="1" step="1" inputmode="numeric" aria-describedby="pw-ore-note" required>
+        <small id="pw-ore-note"></small>
+      </label>
+      <label class="field">
+        <span>Anzianità stipendiale (anni compiuti)</span>
+        <input type="number" id="pw-anz" min="0" max="60" step="1" value="0" inputmode="numeric" required>
+      </label>
+      <label class="check" id="pw-accessori-field">
+        <input type="checkbox" id="pw-accessori" checked>
+        <span>Includi RPD, CIA o indennità di direzione, se spettanti</span>
+      </label>
+      <label class="check" id="pw-prev-field" hidden>
+        <input type="checkbox" id="pw-prev">
+        <span>Usa la tabella 2025 prima del rinnovo 2025–27</span>
+      </label>
+      <button type="submit" class="btn">Calcola</button>
+    </form>
+
+    <div class="result">
+      <div class="result-head">
+        <div>
+          <h2>Campi per PassWeb</h2>
+          <dl class="facts" id="pw-facts" hidden></dl>
+        </div>
+        <button type="button" class="btn btn--ghost" id="csv-pw" disabled>Scarica CSV</button>
+      </div>
+      <p id="pw-status" class="tfr-note" role="status" aria-live="polite">Inserisci le date del periodo, estremi inclusi.</p>
+      <div class="tfr-note tfr-legend">
+        <p>Il periodo è diviso in tratti a ogni cambio di tabella e a fine anno. Gli importi sono totali del tratto, in trentesimi per le frazioni di mese; la retribuzione teorica è su base mensile, anche quando il tratto copre più mesi. «Copia» copia l’importo senza punto delle migliaia (1234,56).</p>
+        <p><strong>Voce unica PassWeb:</strong> voci fisse, maggiorazione del 18% sulle voci previste e 13ª, come nel calcolo per data; non comprende CIA, RPD e indennità di direzione. <strong>Optante:</strong> nell’imponibile TFS e nell’imponibile TFR va lo stesso valore, perché le voci utili sono le stesse (circolare INPS 185/2021). Verifica sempre sul cedolino o in ListaPosPA assenze non retribuite e arretrati.</p>
+      </div>
+      <div id="pw-output" class="table-scroll table-scroll--tall" hidden>
+        <table class="grid grid--tfr grid--pw" id="pw-table" aria-label="Campi PassWeb per tratto">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <section id="pw-miglio" class="tfr-summary pw-miglio" aria-labelledby="pw-miglio-h" hidden>
+        <h3 id="pw-miglio-h">Ultimo miglio TFR: 13ª e primo mese</h3>
+        <div id="pw-miglio-body"></div>
+        <p class="tfr-note">Regole della circolare INPS 185/2021. Il rateo di 13ª è quello delle voci utili al TFR, all’orario indicato.</p>
+      </section>
     </div>
   </section>
 
