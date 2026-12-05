@@ -486,3 +486,17 @@ td.anom { background: var(--rosso-soft); cursor: help; }
   .grid--tfr tfoot th, .grid--tfr tfoot td { position: static; }
 }
 .grid--tfr.no-ult td.tfr-80 { font-weight: 700; color: var(--verde); }
+
+/* Periodo PassWeb */
+.grid--pw td.pw-cell { white-space: nowrap; }
+button.copy {
+  margin-left: 6px; padding: 2px 8px; font: inherit; font-size: .78rem; line-height: 1.4;
+  border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--verde); cursor: pointer;
+}
+button.copy:hover { background: var(--surface-2); }
+button.copy:focus-visible { outline: 2px solid var(--verde); outline-offset: 2px; }
+button.copy.ok { background: var(--verde); color: #fff; border-color: var(--verde); }
+.pw-miglio { margin-top: 14px; }
+.pw-miglio p { margin: 0 0 10px; max-width: 80ch; }
+#pw-params [aria-invalid="true"] { border-color: var(--rosso); box-shadow: 0 0 0 1px var(--rosso); }
+@media print { button.copy { display: none; } }
