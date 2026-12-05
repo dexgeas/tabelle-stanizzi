@@ -27,6 +27,7 @@
       <button role="tab" id="tab-calcolo" aria-controls="view-calcolo" aria-selected="true">Calcolo per data</button>
       <button role="tab" id="tab-tfr" aria-controls="view-tfr" aria-selected="false">TFR per periodo</button>
       <button role="tab" id="tab-passweb" aria-controls="view-passweb" aria-selected="false">Periodo PassWeb</button>
+      <button role="tab" id="tab-rili" aria-controls="view-rili" aria-selected="false">Riliquidazioni</button>
       <button role="tab" id="tab-tabella" aria-controls="view-tabella" aria-selected="false">Tabella unica</button>
       <button role="tab" id="tab-fonti" aria-controls="view-fonti" aria-selected="false">Fonti e correzioni</button>
     </nav>
@@ -260,6 +261,63 @@
         <div id="pw-miglio-body"></div>
         <p class="tfr-note">Regole della circolare INPS 185/2021. Il rateo di 13ª è quello delle voci utili al TFR, all’orario indicato.</p>
       </section>
+    </div>
+  </section>
+
+  <section id="view-rili" role="tabpanel" aria-labelledby="tab-rili" class="view" hidden>
+    <form class="params" id="rili-params" autocomplete="off" novalidate>
+      <h2>Pensionato da riliquidare</h2>
+      <label class="field">
+        <span>Qualifica alla cessazione</span>
+        <select id="rili-q"></select>
+      </label>
+      <label class="field">
+        <span>Data di cessazione (ultimo giorno di servizio)</span>
+        <input type="date" id="rili-cess" min="2022-01-01" max="2027-12-31" required aria-describedby="rili-status">
+      </label>
+      <label class="field">
+        <span>Ore settimanali</span>
+        <input type="number" id="rili-ore" min="1" step="1" inputmode="numeric" aria-describedby="rili-ore-note" required>
+        <small id="rili-ore-note"></small>
+      </label>
+      <label class="field">
+        <span>Anzianità stipendiale alla cessazione (anni compiuti)</span>
+        <input type="number" id="rili-anz" min="0" max="60" step="1" value="35" inputmode="numeric" required>
+      </label>
+      <button type="submit" class="btn">Calcola</button>
+    </form>
+
+    <div class="result">
+      <div class="result-head">
+        <div>
+          <h2>Riliquidazione CCNL 2022-24 e 2025-27</h2>
+          <dl class="facts" id="rili-facts" hidden></dl>
+        </div>
+        <button type="button" class="btn btn--ghost" id="csv-rili" disabled>Scarica CSV</button>
+      </div>
+      <p id="rili-status" class="tfr-note" role="status" aria-live="polite">Per le cessazioni dal 2022 al 2027. Gli importi sono annui lordi, già rideterminati dai contratti.</p>
+      <div id="rili-output" hidden>
+        <section class="tfr-summary" aria-labelledby="rili-pens-h">
+          <h3 id="rili-pens-h">Ultimo miglio pensione: dati retributivi alla cessazione</h3>
+          <div id="rili-pens"></div>
+        </section>
+        <section class="tfr-summary" aria-labelledby="rili-aum-h">
+          <h3 id="rili-aum-h">Ultimo miglio pensione: aumenti contrattuali</h3>
+          <p class="tfr-note">Scaglioni successivi alla cessazione nello stesso triennio contrattuale: per ognuno la data di decorrenza giuridica e gli importi annui complessivi, non la sola differenza.</p>
+          <div class="table-scroll">
+            <table class="grid grid--pw" id="rili-aumenti" aria-label="Aumenti contrattuali successivi alla cessazione">
+              <thead><tr><th scope="col">Decorrenza</th><th scope="col">Retribuzione fissa e continuativa (€)</th><th scope="col">IIS (€)</th><th scope="col">Maggiorabili del 18% (€)</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="tfr-summary" aria-labelledby="rili-tfs-h">
+          <h3 id="rili-tfs-h">Ultimo miglio TFS</h3>
+          <div id="rili-tfs"></div>
+          <p class="tfr-note">Per il TFS valgono solo gli importi in vigore alla data di cessazione: gli scaglioni successivi non si considerano. Voci fisse annue (tabellare, IIS, posizioni economiche, IVC), senza CIA, RPD e 13ª.</p>
+        </section>
+        <p class="tfr-note">CIA, RPD e indennità di direzione non sono comprese, perché per pensione e TFS sono voci accessorie. Verifica sempre il decreto di pensione e il cedolino di cessazione.</p>
+      </div>
     </div>
   </section>
 
