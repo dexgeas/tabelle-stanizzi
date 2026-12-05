@@ -368,11 +368,11 @@ td.anom { background: var(--rosso-soft); cursor: help; }
   .brand h1 { font-size: 1.8rem; padding-right: 116px; }
   .theme { top: 14px; right: 16px; }
   .theme label > span { width: 30px; height: 28px; }
-  /* le quattro schede stanno tutte nello schermo, su due righe se serve */
-  .views { width: 100%; gap: 2px; }
+  /* le sei schede stanno tutte nello schermo, tre per riga, senza spezzare le parole */
+  .views { width: 100%; gap: 2px; flex-wrap: wrap; }
   .views button {
-    flex: 1 1 0; min-width: 0; padding: 8px 4px 9px; font-size: .86rem; line-height: 1.15;
-    white-space: normal; overflow-wrap: anywhere; hyphens: manual;
+    flex: 1 1 30%; min-width: 0; padding: 8px 4px 9px; font-size: .86rem; line-height: 1.15;
+    white-space: normal; overflow-wrap: normal; hyphens: manual; border-radius: var(--r) var(--r) 0 0;
   }
   .result-head { flex-direction: column; }
   .result-tools { justify-content: flex-start; width: 100%; }
@@ -500,3 +500,9 @@ button.copy.ok { background: var(--verde); color: #fff; border-color: var(--verd
 .pw-miglio p { margin: 0 0 10px; max-width: 80ch; }
 #pw-params [aria-invalid="true"] { border-color: var(--rosso); box-shadow: 0 0 0 1px var(--rosso); }
 @media print { button.copy { display: none; } }
+
+/* Riliquidazioni */
+#rili-output .tfr-summary dl { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+#rili-output .tfr-summary dd { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
+#rili-aumenti th[scope="row"] { white-space: nowrap; }
+#rili-params [aria-invalid="true"] { border-color: var(--rosso); box-shadow: 0 0 0 1px var(--rosso); }

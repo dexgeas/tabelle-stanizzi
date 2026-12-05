@@ -2,7 +2,7 @@
   'use strict';
   const D = window.STIPENDI;
   const $ = (s) => document.querySelector(s);
-  const VIEWS = ['calcolo', 'tfr', 'passweb', 'tabella', 'fonti'];
+  const VIEWS = ['calcolo', 'tfr', 'passweb', 'rili', 'tabella', 'fonti'];
   const DAY_MS = 864e5;
   const TFR_DAL = '2000-05-30'; // prima decorrenza del regime TFR, per i rapporti a tempo determinato
   const TFR_ACCESSORI_DAL = '2006-01-01'; // CCNL Scuola 29/11/2007, artt. 82-83
@@ -217,7 +217,7 @@
       $('#tab-' + k).tabIndex = k === v ? 0 : -1; // roving tabindex: solo la scheda attiva entra nel Tab
       $('#view-' + k).hidden = k !== v;
     });
-    $('.timeline-wrap').hidden = v === 'fonti' || v === 'tfr' || v === 'passweb';
+    $('.timeline-wrap').hidden = ['fonti', 'tfr', 'passweb', 'rili'].includes(v);
     if (v === 'tabella') renderUnified();
     if (v === 'tfr' && !$('#tfr-dal').value && !$('#tfr-al').value && $('#tfr-q').value !== S.q) {
       $('#tfr-q').value = S.q;
@@ -865,6 +865,118 @@
     status.textContent = segs.length > 1 ? `${segs.length} tratti: il periodo cambia tabella o anno. Inserisci un tratto per riga.` : '';
   }
 
+
+  // ---------- Riliquidazioni ----------
+  // Trienni contrattuali: per la pensione contano anche gli scaglioni successivi alla cessazione
+  // compresi nel triennio; per il TFS solo gli importi in vigore alla data di cessazione.
+  const TRIENNI = [
+    { nome: 'CCNL 2022-2024', dal: '2022-01-01', al: '2024-12-31' },
+    { nome: 'CCNL 2025-2027', dal: '2025-01-01', al: '2027-12-31' },
+  ];
+  let riliCsv = null;
+
+  function riliAmounts(q, periodo, anni, ore) {
+    const fascia = tfrFascia(periodo, anni);
+    if (!fascia) return null;
+    const ratio = ore / fullTimeHours(q, periodo.dal);
+    let fissa = 0, iis = 0, mag = 0, tfs = 0;
+    Object.entries(fascia.v).forEach(([k, imp]) => {
+      const voce = D.voci[k];
+      if (voce.fissa) { tfs += imp; if (k === 'e') iis += imp; else fissa += imp; }
+      if (voce.mag18) mag += imp;
+    });
+    const r = (x) => cent(x * ratio);
+    return { fascia: fascia.d, fissa: r(fissa), iis: r(iis), mag: r(mag), tfs: r(tfs), tfsMese: cent(tfs * ratio / 12 * 0.8) };
+  }
+
+  function setRiliLimits(resetOre = false) {
+    const q = qById($('#rili-q').value);
+    const ore = $('#rili-ore');
+    const oreMax = fullTimeHours(q, '2022-01-01');
+    if (resetOre) ore.value = oreMax;
+    if (ore.max !== String(oreMax)) ore.max = oreMax;
+    $('#rili-ore-note').textContent = `Tempo pieno di ${oreMax} ore.`;
+  }
+
+  function resetRili(message, isError = false) {
+    ['#rili-facts', '#rili-output'].forEach((sel) => { $(sel).hidden = true; });
+    $('#csv-rili').disabled = true;
+    riliCsv = null;
+    const status = $('#rili-status');
+    status.className = isError ? 'msg msg--err tfr-note' : 'tfr-note';
+    status.textContent = message;
+  }
+
+  function renderRili(event) {
+    event.preventDefault();
+    const q = qById($('#rili-q').value);
+    const cess = $('#rili-cess').value;
+    const ore = $('#rili-ore').valueAsNumber;
+    const anni = $('#rili-anz').valueAsNumber;
+    const oreMax = fullTimeHours(q, '2022-01-01');
+    ['#rili-cess', '#rili-ore', '#rili-anz'].forEach((sel) => $(sel).removeAttribute('aria-invalid'));
+    const fail = (sel, msg) => { $(sel).setAttribute('aria-invalid', 'true'); resetRili(msg, true); };
+    if (!completeDate(cess)) return fail('#rili-cess', 'Completa la data di cessazione: giorno, mese e anno di quattro cifre.');
+    const triennio = TRIENNI.find((t) => t.dal <= cess && cess <= t.al);
+    if (!triennio) return fail('#rili-cess', 'La pagina copre le cessazioni dal 01/01/2022 al 31/12/2027 (CCNL 2022-2024 e 2025-2027).');
+    if (!Number.isInteger(ore) || ore < 1 || ore > oreMax) return fail('#rili-ore', `Ore settimanali non valide: scrivi un numero intero da 1 a ${oreMax}.`);
+    if (!Number.isInteger(anni) || anni < 0 || anni > 60) return fail('#rili-anz', 'Anzianità stipendiale non valida: scrivi gli anni compiuti alla cessazione, da 0 a 60.');
+
+    const serie = D.periodi[seriesId(q.id)];
+    const atCess = findPeriod(q.id, cess);
+    const base = atCess && riliAmounts(q, atCess, anni, ore);
+    if (!base) return resetRili(`Per ${q.nome} non ci sono importi alla data di cessazione.`, true);
+    // Scaglioni successivi del triennio: solo quando cambia almeno uno dei tre importi.
+    const scaglioni = [];
+    let prev = base;
+    serie.filter((p) => p.dal > cess && p.dal <= triennio.al).forEach((p) => {
+      const a = riliAmounts(q, p, anni, ore);
+      if (!a) return;
+      if (a.fissa !== prev.fissa || a.iis !== prev.iis || a.mag !== prev.mag) scaglioni.push({ dal: p.dal, ...a });
+      prev = a;
+    });
+
+    const money = (c, label) => `${nf.format(fromCent(c))}${copyBtn(c, label)}`;
+    const moneyEur = (c, label) => `${nf.format(fromCent(c))} €${copyBtn(c, label)}`;
+    const facts = [['Qualifica', q.nome], ['Cessazione', fdate(cess)], ['Contratto', triennio.nome], ['Ore settimanali', `${ore} su ${oreMax}`], ['Fascia', fasciaLabel(base.fascia)]];
+    $('#rili-facts').innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('');
+    $('#rili-facts').hidden = false;
+
+    $('#rili-pens').innerHTML = `<dl>
+      <div><dt>Scaglione in vigore</dt><dd>${esc(periodText(atCess))}</dd></div>
+      <div class="key"><dt>Retribuzione fissa e continuativa</dt><dd>${moneyEur(base.fissa, 'Retribuzione fissa e continuativa')}</dd></div>
+      <div class="key"><dt>Indennità integrativa speciale</dt><dd>${moneyEur(base.iis, 'IIS')}</dd></div>
+      <div class="key"><dt>Retribuzioni maggiorabili del 18%</dt><dd>${moneyEur(base.mag, 'Maggiorabili 18%')}</dd></div>
+    </dl>`;
+    $('#rili-aumenti tbody').innerHTML = scaglioni.length
+      ? scaglioni.map((s) => `<tr><th scope="row">${fdate(s.dal)}${copyBtn(0, '')}</th>
+          <td class="pw-cell">${money(s.fissa, `Fissa e continuativa dal ${fdate(s.dal)}`)}</td>
+          <td class="pw-cell">${money(s.iis, `IIS dal ${fdate(s.dal)}`)}</td>
+          <td class="pw-cell">${money(s.mag, `Maggiorabili 18% dal ${fdate(s.dal)}`)}</td></tr>`).join('')
+      : `<tr><td colspan="4">Nessun aumento successivo alla cessazione nel ${triennio.nome}.</td></tr>`;
+    // la data si copia nel formato gg/mm/aaaa
+    $('#rili-aumenti tbody').querySelectorAll('th button.copy').forEach((b, i) => {
+      const d = fdate(scaglioni[i].dal);
+      b.dataset.copy = d; b.title = `Copia ${d}`; b.setAttribute('aria-label', `Copia la data ${d}`);
+    });
+    $('#rili-tfs').innerHTML = `<dl>
+      <div class="key"><dt>Retribuzione annua utile TFS alla cessazione</dt><dd>${moneyEur(base.tfs, 'Retribuzione annua utile TFS')}</dd></div>
+      <div><dt>Imponibile TFS mensile (80%)</dt><dd>${moneyEur(base.tfsMese, 'Imponibile TFS mensile')}</dd></div>
+    </dl>`;
+    $('#rili-output').hidden = false;
+
+    riliCsv = {
+      name: `stanizzi_riliquidazione_${q.id}_${cess}.csv`,
+      rows: [['Sezione', 'Data', 'Retribuzione fissa e continuativa', 'IIS', 'Maggiorabili 18%', 'Retribuzione annua utile TFS'],
+        ['Dati retributivi alla cessazione', fdate(cess), ...[base.fissa, base.iis, base.mag, base.tfs].map((c) => csvNum(fromCent(c)))],
+        ...scaglioni.map((s) => ['Aumento contrattuale', fdate(s.dal), ...[s.fissa, s.iis, s.mag].map((c) => csvNum(fromCent(c))), ''])],
+    };
+    $('#csv-rili').disabled = false;
+    const status = $('#rili-status');
+    status.className = 'tfr-note';
+    status.textContent = '';
+  }
+
   // ---------- tabella unica ----------
   const MONTHLY_ONLY = ['tfs', 'tfr', 'tfr-tot', 'tfr-ulteriore'];
   const ANNUAL_ONLY = ['passweb'];
@@ -997,6 +1109,7 @@
       <ul>
         <li><strong>Voci fisse e continuative.</strong> Somma del tabellare, dell’IIS, delle posizioni economiche, dell’IVC e delle voci storiche fisse.</li>
         <li><strong>13ª teorica.</strong> Somma delle voci annue tredicesimabili divisa per 12, come nella scheda di calcolo Stanizzi. Se l’archivio riporta un importo diverso, lo vedi toccando o selezionando la cella.</li>
+        <li><strong>Riliquidazioni.</strong> Per l’Ultimo miglio pensione i dati retributivi sono gli importi annui dello scaglione in cui cade la cessazione, già rideterminati dal contratto; negli aumenti contrattuali vanno, con la data di decorrenza giuridica, gli importi complessivi (non la sola differenza) degli scaglioni successivi dello stesso triennio. La retribuzione fissa e continuativa comprende tabellare, posizioni economiche, IVC ed elementi analoghi, senza IIS; le maggiorabili del 18% escludono l’IIS; CIA, RPD e indennità di direzione non sono comprese. Per il TFS conta solo l’importo in vigore alla cessazione.</li>
         <li><strong>Periodo PassWeb.</strong> Il periodo è diviso in tratti a ogni cambio di tabella e a fine anno; ogni importo è il totale del tratto in trentesimi, tranne la retribuzione teorica, che è sempre su base mensile anche quando la denuncia copre più mesi. Per gli optanti l’imponibile TFS e l’imponibile TFR coincidono e CIA, RPD o indennità di direzione vanno nell’ulteriore imponibile TFR (circolare INPS 185/2021).</li>
         <li><strong>Ultimo miglio TFR.</strong> Se il primo o l’ultimo mese è incompleto con almeno 15 giorni, si indica il valore mensile del rateo di 13ª; la 13ª matura un dodicesimo per ogni mese o frazione superiore a 15 giorni, quindi il rateo risulta intero (con esattamente 15 giorni le guide non concordano). Se la cessazione cade tra il 1° e il 14, il mese non è utile e si indica la somma dei ratei dei mesi precedenti dell’anno, più gli arretrati per cassa. Se il primo mese è stato pagato in ritardo, si indica la valutabile che spettava per quel mese.</li>
         <li><strong>Voce unica PassWeb.</strong> Voci fisse, maggiorazione del 18% sulle voci previste e tredicesima teorica, su base annua.</li>
@@ -1095,6 +1208,15 @@
       resetPw('Seleziona Calcola per aggiornare i campi.');
     });
     $('#csv-pw').addEventListener('click', () => pwCsv && download(pwCsv.name, pwCsv.rows));
+    $('#rili-q').innerHTML = opts; $('#rili-q').value = S.q;
+    setRiliLimits(true);
+    $('#rili-params').addEventListener('submit', renderRili);
+    $('#rili-params').addEventListener('input', (e) => {
+      setRiliLimits(e.target.id === 'rili-q');
+      e.target.removeAttribute('aria-invalid');
+      resetRili('Seleziona Calcola per aggiornare gli importi.');
+    });
+    $('#csv-rili').addEventListener('click', () => riliCsv && download(riliCsv.name, riliCsv.rows));
     document.addEventListener('click', async (e) => {
       const b = e.target.closest('button.copy');
       if (!b) return;
