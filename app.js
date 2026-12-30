@@ -879,14 +879,14 @@
     const fascia = tfrFascia(periodo, anni);
     if (!fascia) return null;
     const ratio = ore / fullTimeHours(q, periodo.dal);
-    let fissa = 0, iis = 0, mag = 0, tfs = 0;
+    let fissa = 0, iis = 0, mag = 0;
     Object.entries(fascia.v).forEach(([k, imp]) => {
       const voce = D.voci[k];
-      if (voce.fissa) { tfs += imp; if (k === 'e') iis += imp; else fissa += imp; }
+      if (voce.fissa) { fissa += imp; if (k === 'e') iis += imp; }
       if (voce.mag18) mag += imp;
     });
     const r = (x) => cent(x * ratio);
-    return { fascia: fascia.d, fissa: r(fissa), iis: r(iis), mag: r(mag), tfs: r(tfs), tfsMese: cent(tfs * ratio / 12 * 0.8) };
+    return { fascia: fascia.d, fissa: r(fissa), iis: r(iis), mag: r(mag), tfsMese: cent(fissa * ratio / 12 * 0.8) };
   }
 
   function setRiliLimits(resetOre = false) {
@@ -945,7 +945,7 @@
     $('#rili-pens').innerHTML = `<dl>
       <div><dt>Scaglione in vigore</dt><dd>${esc(periodText(atCess))}</dd></div>
       <div class="key"><dt>Retribuzione fissa e continuativa</dt><dd>${moneyEur(base.fissa, 'Retribuzione fissa e continuativa')}</dd></div>
-      <div class="key"><dt>Indennità integrativa speciale</dt><dd>${moneyEur(base.iis, 'IIS')}</dd></div>
+      <div class="key"><dt>di cui indennità integrativa speciale</dt><dd>${moneyEur(base.iis, 'IIS')}</dd></div>
       <div class="key"><dt>Retribuzioni maggiorabili del 18%</dt><dd>${moneyEur(base.mag, 'Maggiorabili 18%')}</dd></div>
     </dl>`;
     $('#rili-aumenti tbody').innerHTML = scaglioni.length
@@ -960,15 +960,15 @@
       b.dataset.copy = d; b.title = `Copia ${d}`; b.setAttribute('aria-label', `Copia la data ${d}`);
     });
     $('#rili-tfs').innerHTML = `<dl>
-      <div class="key"><dt>Retribuzione annua utile TFS alla cessazione</dt><dd>${moneyEur(base.tfs, 'Retribuzione annua utile TFS')}</dd></div>
+      <div class="key"><dt>Retribuzione annua utile TFS alla cessazione</dt><dd>${moneyEur(base.fissa, 'Retribuzione annua utile TFS')}</dd></div>
       <div><dt>Imponibile TFS mensile (80%)</dt><dd>${moneyEur(base.tfsMese, 'Imponibile TFS mensile')}</dd></div>
     </dl>`;
     $('#rili-output').hidden = false;
 
     riliCsv = {
       name: `stanizzi_riliquidazione_${q.id}_${cess}.csv`,
-      rows: [['Sezione', 'Data', 'Retribuzione fissa e continuativa', 'IIS', 'Maggiorabili 18%', 'Retribuzione annua utile TFS'],
-        ['Dati retributivi alla cessazione', fdate(cess), ...[base.fissa, base.iis, base.mag, base.tfs].map((c) => csvNum(fromCent(c)))],
+      rows: [['Sezione', 'Data', 'Retribuzione fissa e continuativa', 'di cui IIS', 'Maggiorabili 18%', 'Retribuzione annua utile TFS'],
+        ['Dati retributivi alla cessazione', fdate(cess), ...[base.fissa, base.iis, base.mag, base.fissa].map((c) => csvNum(fromCent(c)))],
         ...scaglioni.map((s) => ['Aumento contrattuale', fdate(s.dal), ...[s.fissa, s.iis, s.mag].map((c) => csvNum(fromCent(c))), ''])],
     };
     $('#csv-rili').disabled = false;
@@ -1096,10 +1096,13 @@
       <div class="table-scroll"><table class="grid grid--plain"><thead><tr><th>Qualifica</th><th>Fasce</th><th>Dal</th><th>Voce</th><th>Prima</th><th>Corretto</th></tr></thead><tbody>${rows}</tbody></table></div>
       <h3>Fasce invertite per il collaboratore dei servizi con prima posizione economica (2006-2023)</h3>
       <p>Nel foglio originale, in ${(D.note_fonte?.fasce_invertite_2b || []).length} periodi tra il 2006 e il 2023, le fasce del collaboratore scolastico dei servizi con prima posizione economica sono in ordine inverso: alla fascia «0–8 anni» corrispondono gli importi dei «35 anni e oltre» e viceversa. La tredicesima riportata è coerente con gli importi spostati, quindi le righe sono state rimesse nell’ordine corretto senza cambiare alcun importo. Gli importi coincidono con quelli del collaboratore dei servizi senza posizione economica.</p>
+      <p>Da febbraio a dicembre 2023 anche gli aumenti del tabellare e l’IVC erano in ordine inverso tra le fasce: sono stati allineati a quelli del collaboratore dei servizi senza posizione economica.</p>
+      <h3>Indennità di direzione del DSGA (2000-2024)</h3>
+      <p>La voce era registrata nell’archivio senza nome: ora è trattata come indennità di direzione, parte fissa. Nel foglio di partenza manca per la fascia «35 anni e oltre» fino al 2011, e non è stata aggiunta.</p>
+      <h3>Tredicesima registrata nel 2010 e nel 2023</h3>
+      <p>Da aprile a dicembre 2010 e da febbraio a dicembre 2023 la tredicesima registrata era ferma al periodo precedente: è stata ricalcolata sulle voci del periodo.</p>
       <h3>Classi oltre i 40 anni nella secondaria di II grado (1990-1995)</h3>
       <p>Nel foglio originale le ultime due classi del docente laureato di secondaria di II grado erano entrambe etichettate «40 e oltre». Gli importi seguono la stessa progressione biennale delle classi precedenti (circa 310 € annui di tabellare per classe), quindi sono state rinominate «40–41 anni» e «42 anni e oltre». Gli importi non sono stati modificati.</p>
-      <h3>La tredicesima nel 2010</h3>
-      <p>Per un docente di infanzia o primaria in prima fascia, da luglio 2010 il foglio Stanizzi calcola € 1.622,44 sommando tabellare, IIS e IVC e dividendo per 12. Nell’archivio di base la tredicesima è di € 1.610,36, pari a tabellare e IIS divisi per 12. La RPD di € 164,00 mensili porta la stima della valutabile TFR per un mese intero a € 1.786,44.</p>
 
       <h2>Da verificare nella fonte storica</h2>
       <ul>${D.anomalie.map((a) => `<li><strong>${esc(byQ(a.q))}</strong>: ${esc(a.nota)}</li>`).join('')}</ul>
@@ -1109,7 +1112,7 @@
       <ul>
         <li><strong>Voci fisse e continuative.</strong> Somma del tabellare, dell’IIS, delle posizioni economiche, dell’IVC e delle voci storiche fisse.</li>
         <li><strong>13ª teorica.</strong> Somma delle voci annue tredicesimabili divisa per 12, come nella scheda di calcolo Stanizzi. Se l’archivio riporta un importo diverso, lo vedi toccando o selezionando la cella.</li>
-        <li><strong>Riliquidazioni.</strong> Per l’Ultimo miglio pensione i dati retributivi sono gli importi annui dello scaglione in cui cade la cessazione, già rideterminati dal contratto; negli aumenti contrattuali vanno, con la data di decorrenza giuridica, gli importi complessivi (non la sola differenza) degli scaglioni successivi dello stesso triennio. La retribuzione fissa e continuativa comprende tabellare, posizioni economiche, IVC ed elementi analoghi, senza IIS; le maggiorabili del 18% escludono l’IIS; CIA, RPD e indennità di direzione non sono comprese. Per il TFS conta solo l’importo in vigore alla cessazione.</li>
+        <li><strong>Riliquidazioni.</strong> Per l’Ultimo miglio pensione i dati retributivi sono gli importi annui dello scaglione in cui cade la cessazione, già rideterminati dal contratto; negli aumenti contrattuali vanno, con la data di decorrenza giuridica, gli importi complessivi (non la sola differenza) degli scaglioni successivi dello stesso triennio. La retribuzione fissa e continuativa comprende tabellare, IIS, posizioni economiche, IVC ed elementi analoghi; le maggiorabili del 18% escludono l’IIS; CIA, RPD e indennità di direzione non sono comprese. Per il TFS conta solo l’importo in vigore alla cessazione.</li>
         <li><strong>Periodo PassWeb.</strong> Il periodo è diviso in tratti a ogni cambio di tabella e a fine anno; ogni importo è il totale del tratto in trentesimi, tranne la retribuzione teorica, che è sempre su base mensile anche quando la denuncia copre più mesi. Per gli optanti l’imponibile TFS e l’imponibile TFR coincidono e CIA, RPD o indennità di direzione vanno nell’ulteriore imponibile TFR (circolare INPS 185/2021).</li>
         <li><strong>Ultimo miglio TFR.</strong> Se il primo o l’ultimo mese è incompleto con almeno 15 giorni, si indica il valore mensile del rateo di 13ª; la 13ª matura un dodicesimo per ogni mese o frazione superiore a 15 giorni, quindi il rateo risulta intero (con esattamente 15 giorni le guide non concordano). Se la cessazione cade tra il 1° e il 14, il mese non è utile e si indica la somma dei ratei dei mesi precedenti dell’anno, più gli arretrati per cassa. Se il primo mese è stato pagato in ritardo, si indica la valutabile che spettava per quel mese.</li>
         <li><strong>Voce unica PassWeb.</strong> Voci fisse, maggiorazione del 18% sulle voci previste e tredicesima teorica, su base annua.</li>
