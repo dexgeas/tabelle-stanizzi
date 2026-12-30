@@ -1096,10 +1096,13 @@
       <div class="table-scroll"><table class="grid grid--plain"><thead><tr><th>Qualifica</th><th>Fasce</th><th>Dal</th><th>Voce</th><th>Prima</th><th>Corretto</th></tr></thead><tbody>${rows}</tbody></table></div>
       <h3>Fasce invertite per il collaboratore dei servizi con prima posizione economica (2006-2023)</h3>
       <p>Nel foglio originale, in ${(D.note_fonte?.fasce_invertite_2b || []).length} periodi tra il 2006 e il 2023, le fasce del collaboratore scolastico dei servizi con prima posizione economica sono in ordine inverso: alla fascia «0–8 anni» corrispondono gli importi dei «35 anni e oltre» e viceversa. La tredicesima riportata è coerente con gli importi spostati, quindi le righe sono state rimesse nell’ordine corretto senza cambiare alcun importo. Gli importi coincidono con quelli del collaboratore dei servizi senza posizione economica.</p>
+      <p>Da febbraio a dicembre 2023 anche gli aumenti del tabellare e l’IVC erano in ordine inverso tra le fasce: sono stati allineati a quelli del collaboratore dei servizi senza posizione economica.</p>
+      <h3>Indennità di direzione del DSGA (2000-2024)</h3>
+      <p>La voce era registrata nell’archivio senza nome: ora è trattata come indennità di direzione, parte fissa. Nel foglio di partenza manca per la fascia «35 anni e oltre» fino al 2011, e non è stata aggiunta.</p>
+      <h3>Tredicesima registrata nel 2010 e nel 2023</h3>
+      <p>Da aprile a dicembre 2010 e da febbraio a dicembre 2023 la tredicesima registrata era ferma al periodo precedente: è stata ricalcolata sulle voci del periodo.</p>
       <h3>Classi oltre i 40 anni nella secondaria di II grado (1990-1995)</h3>
       <p>Nel foglio originale le ultime due classi del docente laureato di secondaria di II grado erano entrambe etichettate «40 e oltre». Gli importi seguono la stessa progressione biennale delle classi precedenti (circa 310 € annui di tabellare per classe), quindi sono state rinominate «40–41 anni» e «42 anni e oltre». Gli importi non sono stati modificati.</p>
-      <h3>La tredicesima nel 2010</h3>
-      <p>Per un docente di infanzia o primaria in prima fascia, da luglio 2010 il foglio Stanizzi calcola € 1.622,44 sommando tabellare, IIS e IVC e dividendo per 12. Nell’archivio di base la tredicesima è di € 1.610,36, pari a tabellare e IIS divisi per 12. La RPD di € 164,00 mensili porta la stima della valutabile TFR per un mese intero a € 1.786,44.</p>
 
       <h2>Da verificare nella fonte storica</h2>
       <ul>${D.anomalie.map((a) => `<li><strong>${esc(byQ(a.q))}</strong>: ${esc(a.nota)}</li>`).join('')}</ul>
